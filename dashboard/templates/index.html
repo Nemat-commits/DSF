@@ -141,7 +141,11 @@
           </div>
           <button type="submit">Forecast remaining count</button>
         </form>
+        <p class="note" id="p-range"></p>
         <div id="prediction">Fill the form and press forecast.</div>
+        <p class="note">Safety fallback: the models are scored only inside the
+           stock and refill ranges measured in the training window. Inputs outside
+           those ranges are refused, not extrapolated.</p>
       </section>
 
       <section class="panel">
@@ -169,13 +173,14 @@
     {% endif %}
   </p>
 </main>
-<footer>DSC293 Shelf Stock Level Forecast · {{ provenance }} capstone submission · built with Flask, scikit-learn and matplotlib</footer>
+<footer>{{ group_line }} · DSC293 Shelf Stock Level Forecast · {{ provenance }} capstone submission · built with Flask, scikit-learn and matplotlib</footer>
 
 <script>
 const COLORS = {'ITEM-A':'#e8833a','ITEM-B':'#5cb3e0','ITEM-C':'#6fd39a'};
 const ITEMS = Object.keys(COLORS);
 const SLOT_ORDER = ['pre_morning','post_morning','pre_evening','post_evening'];
 const TEST_START_DAY = {{ metrics.split.test_start_day }};
+const RANGES = {{ ranges|tojson }};
 let state = {points:[], metrics:null, model:'{{ default_model }}', threshold:{{ threshold }}};
 
 const $ = id => document.getElementById(id);
@@ -263,6 +268,14 @@ async function loadLog(){
   $('log-table').querySelector('tbody').innerHTML = rows.map(r=>`<tr><td>${esc(r.date)}</td><td>${esc(r.item_code)}</td><td>${esc(r.slot)}</td><td>${r.stock_count}</td><td>${r.restocked}</td></tr>`).join('');
 }
 
+function updateRangeHint(){
+  const r = RANGES[$('p-item').value];
+  $('p-range').textContent = r
+    ? `Training data for ${$('p-item').value}: shelf counts ${r.stock_min}–${r.stock_max} units, refills ${r.restock_min}–${r.restock_max}. Outside that range the forecast is refused.`
+    : '';
+}
+$('p-item').addEventListener('change', updateRangeHint);
+
 $('model').addEventListener('change', e=>{
   state.model = e.target.value;
   $('model-label').textContent = state.model;
@@ -301,6 +314,7 @@ $('predict-form').addEventListener('submit', async e=>{
     $('model').value = state.model;
     $('model-label').textContent = state.model;
     fillMetrics();
+    updateRangeHint();
     await loadSeries();
     await loadLog();
   } catch(err){ console.error(err); }

@@ -27,7 +27,7 @@ from reportlab.platypus import (Image, PageBreak, Paragraph, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
 
 from .config import (FEATURES_FULL, FIGURE_DIR, METRICS, MODEL_DIR, PREDICTIONS,
-                     PROVENANCE_LABEL, REPORT_DIR, ROOT, ensure_dirs)
+                     PROVENANCE_LABEL, REPORT_DIR, ROOT, ensure_dirs, group_line)
 from .dataset import describe, load_raw
 
 # Deterministic output: no build timestamp or random document id inside the PDF,
@@ -173,6 +173,8 @@ def make_pdf(metrics: dict) -> Path:
         Paragraph("Shelf Stock Level Forecast", s["TitleBig"]),
         Paragraph("DSC293 · Pakistan Field Capstone · Project 14 / 35 · "
                   "Food &amp; Shops · 4-week maximum", s["Sub"]),
+        Paragraph(group_line(), s["Small2"]),
+        Spacer(1, 6),
     ]
     box = Table([[Paragraph(
         "<b>DATA PROVENANCE AND PRIVACY NOTICE.</b> This report analyses a "
@@ -356,6 +358,19 @@ def make_pdf(metrics: dict) -> Path:
         "context, because on a short-interval shelf it is a genuinely strong rule. "
         "<b>Metric.</b> MAE in units is primary — a shopkeeper needs a typical error "
         "in saleable units; RMSE and R² are secondary.", s["Body2"])]
+    bounds_text = "; ".join(
+        f"{item} {b['stock_min']}–{b['stock_max']} units on the shelf and refills "
+        f"{b['restock_min']}–{b['restock_max']}"
+        for item, b in metrics.get("train_stock_ranges", {}).items()
+    )
+    story += [Paragraph(
+        "<b>Safety fallback — train-only scoring.</b> A forecast is only meaningful "
+        "where the training window has evidence. The scoring range for each item is "
+        f"taken from the training rows alone ({bounds_text}). The dashboard refuses "
+        "a what-if count or refill outside those ranges instead of extrapolating, so "
+        "the model cannot answer confidently about a shelf it has never seen. This "
+        "is the brief's optional fallback applied to a real log rather than a "
+        "simulated one.", s["Body2"])]
 
     story += [Paragraph("4. Results and model comparison", s["H1"])]
     rows = [["Model", "Test MAE ↓", "RMSE ↓", "R² ↑", "Train MAE"]]
@@ -371,7 +386,7 @@ def make_pdf(metrics: dict) -> Path:
         "★ marks the best of the three trained models, not the best forecast on "
         "this page: the persistence row is the benchmark every model has to beat.",
         s["Small2"])]
-    story += [Spacer(1, 6), _figure("model_mae.png", max_h=6.6)]
+    story += [Spacer(1, 5), _figure("model_mae.png", max_h=5.4)]
     if beats_baseline:
         finding = (
             f"The <b>{best.replace('_', ' ')}</b> is best on MAE ({bm['mae']:.2f} "
@@ -415,11 +430,9 @@ def make_pdf(metrics: dict) -> Path:
         "“check the shelf” prompt and not usable for automatic ordering. The "
         "residual plot below shows the misses are not one catastrophic check but a "
         "spread of ordinary ones.", s["Body2"])]
-    story += [PageBreak()]
+    story += [Spacer(1, 8)]
 
     story += [Paragraph("5. Forecasts, alerts and dashboard", s["H1"])]
-    story += [_figure("actual_vs_predicted.png", max_h=10.5)]
-    story += [Spacer(1, 6), _figure("residuals.png", max_h=6.0)]
     story += [Paragraph(
         f"At the {threshold}-unit alert level the best model flags "
         f"{f['test_alerts']} of the {split['test_rows']} held-out checks. The "
@@ -432,6 +445,8 @@ def make_pdf(metrics: dict) -> Path:
         "chart; the latest log rows; and a form that scores a what-if next check "
         "(item, slot, current count, restock amount). All views use relative URLs "
         "and the app binds to 0.0.0.0 for the live preview.", s["Body2"])]
+    story += [Spacer(1, 6), _figure("actual_vs_predicted.png", max_h=9.6)]
+    story += [Spacer(1, 4), _figure("residuals.png", max_h=5.6)]
     story += [Spacer(1, 6)]
 
     story += [Paragraph("6. Ethics, safety and privacy", s["H1"])]
@@ -476,7 +491,7 @@ def make_pdf(metrics: dict) -> Path:
         ["W1", "Approval + start logs", "Scope, consent and privacy rules recorded; log sheet and import tool ready"],
         ["W2", "Continue data", f"{info['n_rows']} counts imported: 3 items × 4 checks × {info['n_days']} observed days"],
         ["W3", "Finish, EDA + 3 models", "EDA, chronological split, three models and comparison complete"],
-        ["W4", "App, GitHub, PDF + PPT", "Flask dashboard, repository, this report and slides complete"],
+        ["W4", "App, GitHub, PDF + PPT + notes", "Flask dashboard, repository, this report, slides and the notes facsimile complete"],
     ], [1.5, 5.4, 9.5])]
 
     story += [Paragraph("Appendix A — reproduction", s["H1"])]
@@ -615,6 +630,8 @@ def make_pptx(metrics: dict) -> Path:
           0.85, 5.5, 11.5, 0.4, size=13, color=RGBColor(255, 180, 84), bold=True)
     _text(slide, "No shop name, brand, price, supplier or person is stored in this deck.",
           0.85, 5.95, 11.5, 0.35, size=11, color=RGBColor(157, 180, 199))
+    _text(slide, group_line(), 0.85, 6.55, 11.5, 0.35, size=12,
+          color=RGBColor(157, 180, 199))
 
     # 2 — decision and plan
     s2 = new("Decision question & 4-week plan", "What the brief asks for")
@@ -681,7 +698,9 @@ def make_pptx(metrics: dict) -> Path:
               f"Split: through {split['train_days'].split(' to ')[-1]} train "
               f"({split['train_rows']} rows) → {split['test_days']} test "
               f"({split['test_rows']} rows)\n"
-              "Metric: MAE in units (primary), RMSE and R² secondary",
+              "Metric: MAE in units (primary), RMSE and R² secondary\n\n"
+              "Safety fallback: score only inside the stock/refill ranges\n"
+              "measured in training; refuse what-if inputs outside them",
           0.85, 1.4, 11.8, 4.9, size=16)
 
     # 8 — comparison
@@ -734,7 +753,8 @@ def make_pptx(metrics: dict) -> Path:
               f"• {len(info['gap_days'])} closed/missed days, "
               f"{len(info['missing_checks'])} midday checks absent\n"
               "• One true stockout only; alert accuracy is unmeasured\n"
-              "• Point forecast only; no safety stock or prediction interval",
+              "• Point forecast only; no safety stock or prediction interval\n"
+              "• Scored only inside measured stock ranges (train-only fallback)",
           0.85, 1.4, 11.8, 5.2, size=16)
 
     # 12 — next steps

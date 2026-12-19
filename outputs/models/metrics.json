@@ -38,5 +38,29 @@
     "r2": 0.681
   },
   "best_model": "linear_regression",
-  "low_stock_threshold": 6
+  "low_stock_threshold": 6,
+  "train_stock_ranges": {
+    "ITEM-A": {
+      "stock_min": 1,
+      "stock_max": 16,
+      "restock_min": 0,
+      "restock_max": 12,
+      "train_rows": 31
+    },
+    "ITEM-B": {
+      "stock_min": 0,
+      "stock_max": 29,
+      "restock_min": 0,
+      "restock_max": 20,
+      "train_rows": 31
+    },
+    "ITEM-C": {
+      "stock_min": 7,
+      "stock_max": 35,
+      "restock_min": 0,
+      "restock_max": 20,
+      "train_rows": 31
+    }
+  },
+  "range_guard": "What-if scoring is limited to the stock/refill ranges measured in the training window; the dashboard refuses inputs outside them rather than extrapolating."
 }

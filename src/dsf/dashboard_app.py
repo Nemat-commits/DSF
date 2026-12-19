@@ -15,7 +15,7 @@ from flask import Flask, jsonify, render_template, request, send_from_directory
 
 from .config import (DASHBOARD_DIR, DATA_IS_SIMULATED, FIGURE_DIR,
                      LOW_STOCK_THRESHOLD, METRICS, MODEL_DIR, PROCESSED_DIR,
-                     PROVENANCE_LABEL, RAW_LOG)
+                     PROVENANCE_LABEL, RAW_LOG, group_line)
 from .dataset import describe
 from .features import latest_snapshots, one_prediction_row
 
@@ -83,6 +83,8 @@ def create_app() -> Flask:
                                test_start=split["test_days"].split(" to ")[0],
                                test_days=split["test_days"],
                                test_rows=split["test_rows"],
+                               ranges=metrics.get("train_stock_ranges", {}),
+                               group_line=group_line(),
                                figure_names=sorted(p.name for p in FIGURE_DIR.glob("*.png")))
 
     @app.route("/figures/<path:name>")
@@ -146,6 +148,27 @@ def create_app() -> Flask:
         if stock < 0 or restocked < 0:
             return jsonify({"error": "counts cannot be negative"}), 400
 
+        # Safety fallback from the brief: score only inside the ranges the
+        # training window actually measured. A model asked about a shelf far
+        # outside its evidence would answer confidently and wrongly.
+        bounds = metrics.get("train_stock_ranges", {}).get(item)
+        if bounds:
+            if not bounds["stock_min"] <= stock <= bounds["stock_max"]:
+                return jsonify({
+                    "error": f"{item} shelf counts in the training window ran "
+                             f"{bounds['stock_min']}–{bounds['stock_max']} units. "
+                             f"{stock} is outside that measured range, so the "
+                             "model is not validated there.",
+                    "range": bounds,
+                }), 422
+            if not bounds["restock_min"] <= restocked <= bounds["restock_max"]:
+                return jsonify({
+                    "error": f"{item} refills in the training window ran "
+                             f"{bounds['restock_min']}–{bounds['restock_max']} "
+                             f"units. {restocked} is outside the measured range.",
+                    "range": bounds,
+                }), 422
+
         row = one_prediction_row(template.iloc[0], item, slot, stock, restocked)
         prediction = float(_load_model(model).predict(row)[0])
 
@@ -162,6 +185,7 @@ def create_app() -> Flask:
             "threshold": metrics["low_stock_threshold"],
             "by_model": by_model,
             "best_model": metrics["best_model"],
+            "range": bounds,
         })
 
     @app.route("/api/log")

@@ -47,6 +47,20 @@ DATA_IS_SIMULATED = False
 PROVENANCE_LABEL = ("seeded simulation baseline" if DATA_IS_SIMULATED
                     else "pseudonymised store log")
 
+# Cover fields for the printed brief (GROUP / REG # / MEMBERS). Leave blank to
+# print fill-in lines, or set them and re-run `dsf.make_reports` to have the PDF
+# and the deck carry your group's details.
+GROUP_REG = ""
+GROUP_MEMBERS = ""
+
+
+def group_line() -> str:
+    """One-line group identity for the report, deck and dashboard footer."""
+    reg = GROUP_REG.strip() or "__________"
+    members = GROUP_MEMBERS.strip() or "____________________"
+    return f"Group REG #: {reg}   ·   Members: {members}"
+
+
 ITEM_CATEGORIES = {
     "ITEM-A": "egg trays (30-count)",
     "ITEM-B": "crisp packets",

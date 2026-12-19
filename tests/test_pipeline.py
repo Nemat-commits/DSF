@@ -5,8 +5,8 @@ import json
 import joblib
 import pandas as pd
 
-from dsf.config import (FEATURE_COLUMNS, FIGURE_DIR, GAP_DAYS, METRICS,
-                        MODEL_DIR, MODELLING_SET, PREDICTIONS, RAW_LOG,
+from dsf.config import (FEATURE_COLUMNS, FEATURES_FULL, FIGURE_DIR, GAP_DAYS,
+                        METRICS, MODEL_DIR, MODELLING_SET, PREDICTIONS, RAW_LOG,
                         REPORT_DIR, ROOT, TARGET)
 from dsf.dashboard_app import create_app
 from dsf.dataset import describe, normalise, validate, warnings
@@ -73,6 +73,45 @@ def test_saved_artifacts_exist():
     assert (ROOT / "docs" / "DATA_COLLECTION_PROTOCOL.md").stat().st_size > 1_000
     assert (ROOT / "docs" / "FIELD_VISIT_SCRIPT.md").stat().st_size > 2_000
     assert len(list(FIGURE_DIR.glob("*.png"))) >= 6
+
+
+def test_scores_are_limited_to_measured_training_ranges():
+    """The brief's optional fallback: no scoring outside the measured ranges."""
+    metrics = json.loads(METRICS.read_text(encoding="utf-8"))
+    ranges = metrics["train_stock_ranges"]
+    assert set(ranges) == {"ITEM-A", "ITEM-B", "ITEM-C"}
+    assert all({"stock_min", "stock_max", "restock_min", "restock_max"} <= set(r)
+               for r in ranges.values())
+
+    # The held-out days describe shelves the training window also measured.
+    features = pd.read_csv(FEATURES_FULL)
+    held_out = features[features[TARGET].notna() & (
+        features["day_index"] >= metrics["split"]["test_start_day"])]
+    for item, part in held_out.groupby("item_code"):
+        bounds = ranges[item]
+        assert part["stock_count"].min() >= bounds["stock_min"]
+        assert part["stock_count"].max() <= bounds["stock_max"]
+
+    client = create_app().test_client()
+    inside = client.post("/api/predict", json={
+        "item_code": "ITEM-A", "slot": "pre_morning",
+        "stock_count": 10, "restocked": 0, "model": "linear_regression",
+    })
+    assert inside.status_code == 200
+    assert inside.json["range"] == ranges["ITEM-A"]
+
+    outside = client.post("/api/predict", json={
+        "item_code": "ITEM-A", "slot": "pre_morning",
+        "stock_count": 999, "restocked": 0, "model": "linear_regression",
+    })
+    assert outside.status_code == 422
+    assert "outside" in outside.json["error"]
+
+    too_much_refill = client.post("/api/predict", json={
+        "item_code": "ITEM-A", "slot": "pre_morning",
+        "stock_count": 10, "restocked": 999, "model": "linear_regression",
+    })
+    assert too_much_refill.status_code == 422
 
 
 def test_dashboard_endpoints():
