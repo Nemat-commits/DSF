@@ -1,0 +1,175 @@
+"""Smoke tests for the data, model and dashboard deliverables."""
+
+import json
+
+import joblib
+import pandas as pd
+
+from dsf.config import (FEATURE_COLUMNS, FIGURE_DIR, METRICS, MODEL_DIR,
+                        MODELLING_SET, PREDICTIONS, RAW_LOG, REPORT_DIR, ROOT,
+                        TARGET)
+from dsf.dashboard_app import create_app
+from dsf.dataset import describe, load_raw, normalise, validate, warnings
+from dsf.features import build_features, split_chronologically
+from dsf.generate_data import simulate_log, validate_log
+
+
+def test_raw_log_schema_and_size():
+    df = simulate_log()
+    validate_log(df)
+    assert list(df.columns) == ["date", "item_code", "slot", "stock_count", "restocked"]
+    assert len(df) == 168
+    assert df["item_code"].nunique() == 3
+    assert df["slot"].nunique() == 4
+    assert df["stock_count"].ge(0).all() and df["restocked"].ge(0).all()
+
+
+def test_target_is_next_check():
+    features = build_features(simulate_log())
+    a = features[features["item_code"] == "ITEM-A"].sort_values(
+        ["date", "slot_index"])
+    assert a[TARGET].iloc[0] == a["stock_count"].iloc[1]
+    assert a[TARGET].isna().sum() == 1  # final check has no successor
+    assert set(FEATURE_COLUMNS).issubset(features.columns)
+
+
+def test_chronological_split_and_metrics():
+    features = build_features(simulate_log())
+    train, test = split_chronologically(features, 4)
+    assert train["date"].max() < test["date"].min()
+    assert len(train) + len(test) == 165
+
+    metrics = json.loads(METRICS.read_text(encoding="utf-8"))
+    assert set(metrics["models"]) == {"linear_regression", "decision_tree",
+                                      "random_forest"}
+    assert metrics["best_model"] in metrics["models"]
+    assert all(0 <= m["mae"] < 20 for m in metrics["models"].values())
+    assert metrics["baseline_persistence"]["mae"] > 0
+
+
+def info_rows() -> int:
+    """Row count of the committed working log, whatever it is."""
+    return len(pd.read_csv(RAW_LOG))
+
+
+def test_saved_artifacts_exist():
+    for name in ("linear_regression", "decision_tree", "random_forest", "best_model"):
+        assert (MODEL_DIR / f"{name}.joblib").is_file()
+        assert joblib.load(MODEL_DIR / f"{name}.joblib") is not None
+    log = pd.read_csv(RAW_LOG)
+    assert len(pd.read_csv(MODELLING_SET)) == len(log)
+    assert len(pd.read_csv(PREDICTIONS)) == 45
+    assert len(log) == info_rows()
+    assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Report.pdf").stat().st_size > 10_000
+    assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx").stat().st_size > 10_000
+    assert (REPORT_DIR / "handwritten_notes_facsimile.pdf").stat().st_size > 5_000
+    assert (REPORT_DIR / "field_log_blank_template.pdf").stat().st_size > 5_000
+    assert (REPORT_DIR / "field_visit_kit.pdf").stat().st_size > 5_000
+    assert (ROOT / "docs" / "DATA_COLLECTION_PROTOCOL.md").stat().st_size > 1_000
+    assert (ROOT / "docs" / "FIELD_VISIT_SCRIPT.md").stat().st_size > 2_000
+    assert len(list(FIGURE_DIR.glob("*.png"))) >= 6
+
+
+def test_dashboard_endpoints():
+    client = create_app().test_client()
+    assert client.get("/").status_code == 200
+    metrics = client.get("/api/metrics").json
+    assert metrics["best_model"] in metrics["models"]
+    for model in ("linear_regression", "decision_tree", "random_forest",
+                  "persistence"):
+        r = client.get(f"/api/series?model={model}")
+        assert r.status_code == 200 and len(r.json["points"]) > 100
+    alerts = client.get("/api/alerts").json
+    assert isinstance(alerts["alerts"], list)
+    result = client.post("/api/predict", json={
+        "item_code": "ITEM-B", "slot": "post_morning",
+        "stock_count": 18, "restocked": 0, "model": "random_forest",
+    })
+    assert result.status_code == 200
+    assert 0 <= result.json["predicted_remaining"] <= 100
+    by_model = result.json["by_model"]
+    assert set(by_model) == set(metrics["models"]) | {"persistence"}
+    assert by_model["persistence"] == 18            # baseline is "next = now"
+    assert isinstance(result.json["low_stock"], bool)
+
+
+def test_working_log_is_clean_and_anonymised():
+    log = pd.read_csv(RAW_LOG)
+    assert list(log.columns)[:5] == ["date", "item_code", "slot", "stock_count",
+                                     "restocked"]
+    assert set(log["item_code"]) <= {f"ITEM-{c}" for c in "ABC"}
+    assert not any(str(v).lower().startswith(("tapal", "lu ", "knorr", "azan"))
+                   for v in log.astype(str).values.ravel())
+    assert validate(log) == []
+    assert any("ITEM-B" in w for w in warnings(log))   # stockouts are expected
+
+
+def _toy_log() -> pd.DataFrame:
+    """A small log shaped like a real collection: 2 items, 2 slots, 6 days."""
+    rows = []
+    for item, start in (("ITEM-A", 30), ("ITEM-B", 12)):
+        stock = start
+        for day in pd.date_range("2027-02-01", periods=6):
+            for slot, sold in (("pre_morning", 0), ("post_evening", 4)):
+                stock = max(stock - sold, 3)
+                restocked = 20 if stock <= 6 else 0
+                stock += restocked
+                rows.append({"date": day.date().isoformat(), "item_code": item,
+                             "slot": slot, "stock_count": stock,
+                             "restocked": restocked, "note": "toy"})
+    return pd.DataFrame(rows)
+
+
+def test_a_differently_shaped_log_still_builds_features():
+    """A real log need not have 3 items, 14 days or 4 slots."""
+    toy = normalise(_toy_log())
+    info = describe(toy)
+    assert (info["n_items"], info["n_days"], info["n_slots"]) == (2, 6, 2)
+    assert validate(toy) == []
+
+    features = build_features(toy)
+    assert features["day_index"].min() == 0            # counted from the log itself
+    assert features["slot_index"].nunique() == 2       # no hard-coded four slots
+    assert set(FEATURE_COLUMNS).issubset(features.columns)
+    assert features[TARGET].notna().sum() == 2 * 6 * 2 - 2
+    train, test = split_chronologically(features, 2)
+    assert train["date"].max() < test["date"].min()
+
+
+def test_validator_flags_a_hand_typed_mistake():
+    broken = _toy_log()
+    broken.loc[0, "stock_count"] = 0                   # refill that was never written
+    broken.loc[1, "restocked"] = -5
+    broken = pd.concat([broken, broken.iloc[[0]]], ignore_index=True)  # duplicate check
+    problems = " ".join(validate(normalise(broken)))
+    assert "duplicated" in problems
+    assert "negative" in problems
+    assert "without a recorded refill" in problems
+    assert "no check at all" not in problems
+
+
+def test_import_log_converts_a_handwritten_style_table(tmp_path):
+    """The converter is what makes 'send me your log' true."""
+    from dsf.import_log import convert
+
+    source = tmp_path / "log.md"
+    source.write_text(
+        "| date | check slot | product | shelf count | refill | notes |\n"
+        "| :--- | :--- | :--- | ---: | ---: | :--- |\n"
+        "| 2026-12-01 | pre_morning | My Tea 95g | 12 | 0 | opening |\n"
+        "| 2026-12-01 | midday | My Tea 95g | 8 | 0 | |\n"
+        "| 2026-12-01 | pre_evening | My Tea 95g | 15 | 0 | refill not written |\n"
+        "| 2026-12-01 | post_evening | My Tea 95g | 9 | 0 | |\n",
+        encoding="utf-8",
+    )
+    log, mapping = convert(source, shift_days=0)
+
+    assert list(log.columns) == ["date", "item_code", "slot", "stock_count",
+                                 "restocked", "note"]
+    assert mapping == {"My Tea 95g": "ITEM-A"}
+    assert set(log["slot"]) == {"pre_morning", "post_morning", "pre_evening",
+                                "post_evening"}          # midday renamed
+    inferred = log[log["note"].str.contains("inferred")]
+    assert len(inferred) == 1                          # 8 -> 15 with no refill written
+    assert int(inferred["restocked"].iloc[0]) == 7
+    assert validate(log) == []
