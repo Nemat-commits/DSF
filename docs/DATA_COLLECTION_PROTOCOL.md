@@ -67,6 +67,9 @@ Print `outputs/reports/field_log_blank_template.pdf` or use
 - Optional shelf photos, only with the permissions above.
 - A short note on any missed checks and why (e.g. shop closed) — real data has gaps.
 
+Put the log-sheet scans and permitted shelf photos in `evidence/` following
+`evidence/README.md`. Keep the consent note itself private and never commit it.
+
 ## 5. Privacy when you hand it in
 
 Publish only the five fields above with anonymous codes. Do not include the
@@ -79,5 +82,6 @@ submission and stop using the derived figures.
 1. Replace `data/raw/shop_log_14days.csv` with the consented log (same columns).
 2. Update `data/raw/README.md` provenance text to describe the real collection.
 3. Re-run: `bash run_all.sh` — features, models, figures, PDF and slides rebuild.
-4. Tell the dashboard/report that provenance is now real data, and attach the
-   consent note and photos according to the permissions you received.
+4. Set `GAP_DAYS`/`GAP_REASONS` for any closed or missed days, fill
+   `GROUP_REG`/`GROUP_MEMBERS`, and add the evidence to `evidence/` according to the
+   permissions you received. Keep the consent note itself private.

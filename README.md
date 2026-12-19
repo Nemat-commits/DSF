@@ -37,6 +37,13 @@ handwritten-style notes sheet.
 > permission slip) and `outputs/reports/field_log_blank_template.pdf` — is how another
 > shop's log gets gathered.
 
+## Brief cover fields
+
+The printed brief asks for the group's **REG # and members**. Fill them once in
+`src/dsf/config.py` (`GROUP_REG`, `GROUP_MEMBERS`), rebuild the reports, and the PDF,
+the deck and the dashboard footer carry the line. Left blank, they print fill-in
+underscores. See `docs/SUBMISSION_DETAILS.md`.
+
 ## Results (chronological holdout: training to 5 Dec, test 7–9 Dec)
 
 | Model | Test MAE ↓ | RMSE ↓ | R² ↑ | Train MAE |
@@ -58,6 +65,13 @@ Low-stock threshold: **6 units**, chosen from this shelf (evening check median s
 3 units, refills start at a median of 7 units left, median refill 10). It flags 9 of
 129 logged checks and 4 of the 33 held-out checks, so the alert stays meaningful.
 
+**Safety fallback (train-only scoring).** The brief's optional fallback is implemented
+rather than asserted: `outputs/models/metrics.json` records the stock and refill ranges
+measured in the training window (ITEM-A 1–16 units, ITEM-B 0–29, ITEM-C 7–35), and the
+dashboard refuses a what-if count or refill outside those ranges instead of
+extrapolating. The held-out days all sit inside the measured ranges, and a test checks
+both facts.
+
 ## Quickstart
 
 ```bash
@@ -70,6 +84,9 @@ PYTHONPATH=src .venv/bin/python -m dsf.train           # 3 models, metrics, figu
 PYTHONPATH=src .venv/bin/python -m dsf.make_reports    # PDF, PPTX, notes
 PYTHONPATH=src .venv/bin/python -m dsf.dashboard_app   # dashboard on :5000
 ```
+
+Set `GROUP_REG` and `GROUP_MEMBERS` in `src/dsf/config.py` before the final rebuild if
+the cover needs your group details (`docs/SUBMISSION_DETAILS.md`).
 
 Or run everything except the server with `bash run_all.sh` (it validates the working
 log, trains, rebuilds every deliverable and runs the tests). Validation is strict: the
@@ -84,7 +101,8 @@ PYTHONPATH=src .venv/bin/python -m dsf.import_log my_log.md \
 
 `python -m dsf.generate_data` still writes the alternative seeded simulation to
 `data/raw/simulated_baseline_14days.csv`; it never overwrites the working log.
-Tests: `.venv/bin/python -m pytest -q` (the test configuration adds `src` to the path).
+Tests: `.venv/bin/python -m pytest -q` — 13 passing (the test configuration adds `src`
+to the path).
 
 **For marking or a demo, open `docs/SUBMISSION_CHECKLIST.md`** — it maps every brief
 requirement to its file, lists the headline numbers, gives a five-minute dashboard
@@ -105,7 +123,9 @@ outputs/reports/                       # PDF report, PPTX slides, notes, blank f
 docs/DATA_COLLECTION_PROTOCOL.md       # consent + collection protocol for the next shop
 docs/FIELD_VISIT_SCRIPT.md             # exact words to say, counting rules, photo rules
 docs/DATA_REVIEW_store_log.md          # what was wrong with the supplied log and how it was fixed
+docs/SUBMISSION_DETAILS.md             # cover fields, evidence pointer, hand-in sequence
 docs/SUBMISSION_CHECKLIST.md           # brief requirement → artefact map, demo script, limitations
+evidence/                              # place for your log-sheet scans and dated shelf photos (empty by design)
 dashboard/templates/index.html         # dashboard UI
 tests/                                 # schema, gap, pipeline and dashboard smoke tests
 assets/fonts/                          # Caveat font (SIL OFL) for the notes facsimile

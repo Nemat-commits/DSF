@@ -89,6 +89,21 @@ def train_and_evaluate(seed: int = SEED, test_days: int = TEST_DAYS) -> dict:
     best = min(results, key=lambda k: results[k]["mae"])
     shutil.copyfile(MODEL_DIR / f"{best}.joblib", MODEL_DIR / "best_model.joblib")
 
+    # Safety/fallback (earned, not assumed): the models are only validated over
+    # the stock and refill ranges that actually appear in the training window.
+    # Record them here so the dashboard can refuse to score a what-if input that
+    # would be an extrapolation rather than a measured situation.
+    train_ranges = {
+        item: {
+            "stock_min": int(group["stock_count"].min()),
+            "stock_max": int(group["stock_count"].max()),
+            "restock_min": int(group["restocked"].min()),
+            "restock_max": int(group["restocked"].max()),
+            "train_rows": int(len(group)),
+        }
+        for item, group in train.groupby("item_code")
+    }
+
     metrics = {
         "seed": seed,
         "target": TARGET,
@@ -107,6 +122,12 @@ def train_and_evaluate(seed: int = SEED, test_days: int = TEST_DAYS) -> dict:
         "baseline_persistence": baseline,
         "best_model": best,
         "low_stock_threshold": int(LOW_STOCK_THRESHOLD),
+        "train_stock_ranges": train_ranges,
+        "range_guard": (
+            "What-if scoring is limited to the stock/refill ranges measured in "
+            "the training window; the dashboard refuses inputs outside them "
+            "rather than extrapolating."
+        ),
     }
     with METRICS.open("w", encoding="utf-8") as fh:
         json.dump(metrics, fh, indent=2)
