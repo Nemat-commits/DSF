@@ -3,37 +3,40 @@
   "target": "remaining_count",
   "primary_metric": "MAE (units remaining at next check)",
   "split": {
-    "train_rows": 117,
-    "test_rows": 45,
-    "train_days": "2026-11-07 to 2026-11-16",
-    "test_days": "2026-11-17 to 2026-11-20",
+    "train_rows": 93,
+    "test_rows": 33,
+    "train_days": "2026-11-26 to 2026-12-05",
+    "test_days": "2026-12-07 to 2026-12-09",
+    "train_observed_days": 8,
+    "test_observed_days": 3,
+    "test_start_day": 10,
     "method": "chronological holdout (no shuffling)"
   },
   "models": {
     "linear_regression": {
-      "mae": 2.888,
-      "rmse": 3.766,
-      "r2": 0.548,
-      "train_mae": 2.891
+      "mae": 2.731,
+      "rmse": 3.861,
+      "r2": 0.694,
+      "train_mae": 3.179
     },
     "decision_tree": {
-      "mae": 2.431,
-      "rmse": 4.32,
-      "r2": 0.405,
-      "train_mae": 1.849
+      "mae": 2.762,
+      "rmse": 3.677,
+      "r2": 0.723,
+      "train_mae": 2.62
     },
     "random_forest": {
-      "mae": 3.02,
-      "rmse": 4.557,
-      "r2": 0.338,
-      "train_mae": 1.369
+      "mae": 2.87,
+      "rmse": 4.052,
+      "r2": 0.663,
+      "train_mae": 1.76
     }
   },
   "baseline_persistence": {
-    "mae": 3.644,
-    "rmse": 5.249,
-    "r2": 0.121
+    "mae": 2.576,
+    "rmse": 3.943,
+    "r2": 0.681
   },
-  "best_model": "decision_tree",
-  "low_stock_threshold": 4
+  "best_model": "linear_regression",
+  "low_stock_threshold": 6
 }

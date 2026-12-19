@@ -50,6 +50,10 @@ def main(argv: list[str] | None = None) -> int:
     expected = info["n_items"] * info["n_days"] * info["n_slots"]
     print(f"Grid:    {info['n_items']} items × {info['n_days']} days × "
           f"{info['n_slots']} slots = {expected} expected rows, {info['n_rows']} present")
+    if info["gap_days"]:
+        print(f"Window:  {info['span_days']} calendar days, {info['n_days']} observed, "
+              f"{len(info['gap_days'])} documented gap day(s) "
+              f"({', '.join(info['gap_days'])}) — see config.GAP_DAYS")
 
     for note in warnings(df):
         print(f"\nWARNING  {note}")

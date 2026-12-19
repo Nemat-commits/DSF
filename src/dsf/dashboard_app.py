@@ -45,7 +45,8 @@ def create_app() -> Flask:
     model_names = list(metrics["models"]) + ["persistence"]
 
     # One compact series per item: full observed history + out-of-sample
-    # forecasts on the final four days.
+    # forecasts on the held-out days (calendar days, so a closed day shows up
+    # as a longer interval rather than a gap in the split).
     series = []
     for item in sorted(raw["item_code"].unique()):
         hist = features[features["item_code"] == item].sort_values(
@@ -71,12 +72,17 @@ def create_app() -> Flask:
 
     @app.route("/")
     def index():
+        split = metrics["split"]
         return render_template("index.html", metrics=metrics,
                                model_names=model_names,
                                default_model=metrics["best_model"],
                                threshold=metrics["low_stock_threshold"],
                                summary=summary, provenance=PROVENANCE_LABEL,
                                simulated=DATA_IS_SIMULATED,
+                               train_end=split["train_days"].split(" to ")[-1],
+                               test_start=split["test_days"].split(" to ")[0],
+                               test_days=split["test_days"],
+                               test_rows=split["test_rows"],
                                figure_names=sorted(p.name for p in FIGURE_DIR.glob("*.png")))
 
     @app.route("/figures/<path:name>")

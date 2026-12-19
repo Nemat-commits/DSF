@@ -44,9 +44,16 @@ def build_features(raw: pd.DataFrame | None = None) -> pd.DataFrame:
 
     grouped = df.groupby("item_code", sort=False)
     prev_stock = grouped["stock_count"].shift(1)
+    prev_date = grouped["date"].shift(1)
     # sales = what was on the shelf + what was added - what is on it now
     sales = (prev_stock + df["restocked"] - df["stock_count"]).clip(lower=0)
     df["sales_since_prev"] = sales.fillna(0).astype(int)
+    # A closed shop or a missed visit makes the next interval longer than a day,
+    # so the sales figure above covers more than one day's trade. Expose that,
+    # otherwise the model reads a three-day sell-down as one bumper evening.
+    df["days_since_prev"] = (
+        (df["date"] - prev_date).dt.days.fillna(0).clip(lower=0, upper=7).astype(int)
+    )
     df["prev_sales"] = grouped["sales_since_prev"].shift(1).fillna(0).astype(int)
     df["rolling_sales_3"] = (
         df.groupby("item_code", sort=False)["prev_sales"]
@@ -97,12 +104,15 @@ def build_features(raw: pd.DataFrame | None = None) -> pd.DataFrame:
         restock_risk.append(risk)
         expected_restock.append(round(risk * float(np.median(sizes)) if sizes else 0.0, 2))
 
-        current = (row.item_code, row.slot)
-        slot_stats.setdefault(current, [0.0, 0.0])
-        slot_stats[current][0] += row.sales_since_prev
-        slot_stats[current][1] += 1
-        global_sales[0] += row.sales_since_prev
-        global_sales[1] += 1
+        # Only a normal one-day interval measures one slot's demand; a row that
+        # follows a gap would inflate the average it feeds, so it is skipped.
+        if row.days_since_prev <= 1:
+            current = (row.item_code, row.slot)
+            slot_stats.setdefault(current, [0.0, 0.0])
+            slot_stats[current][0] += row.sales_since_prev
+            slot_stats[current][1] += 1
+            global_sales[0] += row.sales_since_prev
+            global_sales[1] += 1
         if row.restocked > 0:
             restock_sizes.setdefault(row.item_code, []).append(row.restocked)
             pre_refill = row.stock_count - row.restocked

@@ -1,7 +1,8 @@
 """Central configuration for the shelf stock forecasting project.
 
 All paths are resolved from the repository root so the scripts work from any
-working directory. The random seed makes the simulated field log reproducible.
+working directory. The random seed makes the alternative simulated baseline
+reproducible; the working log is a real store log and is never generated.
 """
 
 from __future__ import annotations
@@ -19,37 +20,61 @@ MODEL_DIR = OUTPUT_DIR / "models"
 REPORT_DIR = OUTPUT_DIR / "reports"
 DASHBOARD_DIR = ROOT / "dashboard"
 
-# The working log the whole pipeline reads: the anonymised scenario dataset.
+# The working log the whole pipeline reads: a real store log, pseudonymised on
+# import. The file spans a 14-day study window; the shop was shut on three of
+# those days, so 11 days actually carry counts.
 RAW_LOG = RAW_DIR / "shop_log_14days.csv"
 # The alternative seeded simulation, written only when the generator is run
 # explicitly. It is kept for reproducibility and is never the working log.
 SIM_BASELINE = RAW_DIR / "simulated_baseline_14days.csv"
 MODELLING_SET = PROCESSED_DIR / "modelling_dataset.csv"
+FEATURES_FULL = PROCESSED_DIR / "features_full.csv"
 PREDICTIONS = PROCESSED_DIR / "test_predictions.csv"
 METRICS = MODEL_DIR / "metrics.json"
 
 SEED = 20261124
-# Provenance label only. The working log is a written 14-day scenario dataset,
-# anonymised here; it is NOT evidence that any shop was visited.
-SCENARIO_NAME = "Anonymised 14-day scenario dataset (written log, supplied)"
 
-# Flip to False only when data/raw/shop_log_14days.csv is replaced by a real,
-# consented log. It controls how the figures, report and deck label the data.
-DATA_IS_SIMULATED = True
-PROVENANCE_LABEL = ("anonymised scenario log" if DATA_IS_SIMULATED
-                    else "consented field log")
+# ---------------------------------------------------------------------------
+# Provenance. The working log is counts written down in one neighbourhood
+# general store between 26 Nov and 9 Dec 2026 and supplied for this project.
+# The import step replaced the shop and product names with codes, dropped the
+# shop column and kept no brand, price or supplier field. The mapping between
+# product names and ITEM-A/B/C is deliberately NOT stored in this repository.
+# ---------------------------------------------------------------------------
+DATASET_NAME = ("Real store log, 26 Nov – 9 Dec 2026 "
+                "(11 observed days of a 14-day window, pseudonymised)")
+DATA_IS_SIMULATED = False
+PROVENANCE_LABEL = ("seeded simulation baseline" if DATA_IS_SIMULATED
+                    else "pseudonymised store log")
+
 ITEM_CATEGORIES = {
-    "ITEM-A": "tea sachets (generic)",
-    "ITEM-B": "biscuit packs (generic)",
-    "ITEM-C": "instant noodle packs (generic)",
+    "ITEM-A": "egg trays (30-count)",
+    "ITEM-B": "crisp packets",
+    "ITEM-C": "match boxes",
 }
-START_DATE = "2026-11-07"
-N_DAYS = 14
+
+# Three calendar days inside the window have no rows at all. The log's own notes
+# explain them ("back after 2 days off" on 2 Dec, "missed yesterday" on 7 Dec).
+# They are declared here so the validator treats them as documented gaps instead
+# of a silent defect, and no count is invented to fill them.
+GAP_DAYS = ("2026-11-30", "2026-12-01", "2026-12-06")
+GAP_REASONS = {
+    "2026-11-30": "shop closed — two days off",
+    "2026-12-01": "shop closed — two days off",
+    "2026-12-06": "visit missed — noted on 7 Dec",
+}
+
 TEST_DAYS = 4
-# The working log is a shelf that genuinely runs out: median stock 8 units, one
-# evening's median sale 5. An alert below 4 units means "less than the next
-# evening's sales", which is the point at which a refill is actually urgent.
-LOW_STOCK_THRESHOLD = 4
+# On this shelf the evening check sells a median of 3 units, restocks start at a
+# median of 7 units left, and a median refill is 10 units. Six units is roughly
+# two evenings' trade — the point where the next check is worth bringing
+# forward. It flags 16 of 129 checks (12%), so the alert stays meaningful.
+LOW_STOCK_THRESHOLD = 6
+
+# The alternative simulation keeps its own 14-day settings so it stays
+# reproducible and is never confused with the working log's dates.
+SIM_START_DATE = "2026-11-07"
+SIM_DAYS = 14
 
 SLOTS = ("pre_morning", "post_morning", "pre_evening", "post_evening")
 SALE_PERIODS = {"pre_morning": 0.0, "post_morning": 0.85,
@@ -71,7 +96,7 @@ ITEM_PROFILES = {
 
 NUMERIC_FEATURES = (
     "stock_count", "restocked", "day_index", "slot_index", "is_weekend",
-    "prev_sales", "rolling_sales_3", "checks_since_restock",
+    "prev_sales", "rolling_sales_3", "checks_since_restock", "days_since_prev",
     "next_slot_index", "next_is_sale", "next_weekend", "expected_sales_next",
     "expected_restock_next", "restock_risk_next",
 )

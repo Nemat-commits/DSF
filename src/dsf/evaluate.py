@@ -5,10 +5,9 @@ from __future__ import annotations
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 
-from .config import FIGURE_DIR, LOW_STOCK_THRESHOLD, PROVENANCE_LABEL, TARGET, ensure_dirs
+from .config import FIGURE_DIR, LOW_STOCK_THRESHOLD, PROVENANCE_LABEL, ensure_dirs
 from .dataset import describe, sale_slots
 
 PALETTE = ["#e8833a", "#3a86b7", "#4f9d69", "#8e6bb7", "#b7563a", "#2f8f8f",
@@ -58,13 +57,15 @@ def plot_eda(df: pd.DataFrame) -> None:
     _save(fig, "eda_stock_trajectories.png")
 
     fig, ax = plt.subplots(figsize=(8, 4.5))
-    sale_rows = df[df["sales_since_prev"] > 0]
+    # A row that follows a closed day covers several days of trade; mixing it in
+    # would make "units sold per sale period" mean three different things.
+    sale_rows = df[(df["sales_since_prev"] > 0) & (df["days_since_prev"] <= 1)]
     slots = sale_slots(df)
     ax.boxplot([sale_rows.loc[sale_rows["slot"] == slot, "sales_since_prev"]
                 for slot in slots],
                tick_labels=[s.replace("_", " ") for s in slots])
     ax.set_ylabel("units sold between checks")
-    ax.set_title("Units sold per sale period in the collected log")
+    ax.set_title("Units sold per sale period (consecutive-day checks only)")
     ax.grid(axis="y", alpha=0.25)
     fig.tight_layout()
     _save(fig, "eda_sales_by_slot.png")
@@ -110,11 +111,11 @@ def plot_results(df: pd.DataFrame, predictions: pd.DataFrame,
     colors = _colors(predictions)
     items = sorted(predictions["item_code"].unique())
     fig, axes = plt.subplots(len(items), 1, figsize=(11, 3 * len(items)),
-                             sharex=True, squeeze=False)
+                             squeeze=False)
     axes = axes.ravel()
     for ax, item in zip(axes, items):
         part = predictions[predictions["item_code"] == item]
-        x = range(len(part))
+        x = list(range(len(part)))
         ax.plot(x, part["actual"], color="#222222", marker="o", markersize=3,
                 label="actual next count")
         ax.plot(x, part[best], color=colors[item], marker="x", markersize=4,
@@ -125,8 +126,12 @@ def plot_results(df: pd.DataFrame, predictions: pd.DataFrame,
         ax.set_title(item)
         ax.grid(alpha=0.25)
         ax.legend(fontsize=8)
-    axes[-1].set_xticks(list(range(len(predictions))))
-    axes[-1].set_xticklabels(predictions["date"], rotation=60, fontsize=7)
+        # One tick per held-out day, not per check: 33 date labels on one axis
+        # are unreadable and hide the day boundaries the split is about.
+        labels = list(part["date"])
+        ticks = [i for i in x if i == 0 or labels[i] != labels[i - 1]]
+        ax.set_xticks(ticks)
+        ax.set_xticklabels([labels[i] for i in ticks], fontsize=8)
     fig.suptitle("Held-out days: actual vs. forecast shelf counts", fontweight="bold")
     fig.tight_layout()
     _save(fig, "actual_vs_predicted.png")

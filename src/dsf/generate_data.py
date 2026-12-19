@@ -1,16 +1,13 @@
-"""Generate the 14-day shelf count log.
+"""Generate the optional simulated baseline — never the working log.
 
-IMPORTANT — data provenance
----------------------------
-The brief asks for counts logged with a shopkeeper twice per sale period over
-14 days. That field visit was not possible for this submission, so this module
-produces a *simulation* of such a log. The fictional scenario is set in an
-Abbottabad neighbourhood shop (weekend lift on Saturday/Sunday, morning and
-evening sale periods); this is a setting for the simulation, not a claim that
-any real shop or shopkeeper in Abbottabad supplied data. It is deliberately
-realistic (weekend lifts, evening peaks, reorder points, finite shelf capacity,
-integer counts) but it is NOT a record of any real shop, person or product.
-Only anonymous item codes and counts are written — no commercial details.
+The working log the pipeline reads is a real store log (see
+``data/raw/README.md``). This module exists only so an alternative, seeded
+synthetic baseline can be reproduced for comparison; it writes
+``data/raw/simulated_baseline_14days.csv`` and leaves
+``data/raw/shop_log_14days.csv`` untouched. The fictional setting (weekend lift,
+morning and evening sale periods, reorder points, finite capacity) is a
+simulation, not a claim about any real shop, person or product. Only anonymous
+item codes and counts are written — no commercial details.
 """
 
 from __future__ import annotations
@@ -20,8 +17,8 @@ import argparse
 import numpy as np
 import pandas as pd
 
-from .config import (ITEM_PROFILES, N_DAYS, ROOT, SALE_PERIODS, SEED, SIM_BASELINE,
-                     SLOTS, START_DATE, ensure_dirs)
+from .config import (ITEM_PROFILES, ROOT, SALE_PERIODS, SEED, SIM_BASELINE,
+                     SIM_DAYS, SIM_START_DATE, SLOTS, ensure_dirs)
 
 
 def simulate_log(seed: int = SEED) -> pd.DataFrame:
@@ -31,7 +28,7 @@ def simulate_log(seed: int = SEED) -> pd.DataFrame:
     restocked. Rows are ordered chronologically per item.
     """
     rng = np.random.default_rng(seed)
-    dates = pd.date_range(START_DATE, periods=N_DAYS, freq="D")
+    dates = pd.date_range(SIM_START_DATE, periods=SIM_DAYS, freq="D")
     rows: list[dict] = []
 
     for item, profile in ITEM_PROFILES.items():
@@ -75,11 +72,11 @@ def simulate_log(seed: int = SEED) -> pd.DataFrame:
 def validate_log(df: pd.DataFrame) -> None:
     """Fail loudly if the generated log breaks the brief's schema."""
     assert list(df.columns) == ["date", "item_code", "slot", "stock_count", "restocked"]
-    assert len(df) == N_DAYS * len(SLOTS) * len(ITEM_PROFILES)
+    assert len(df) == SIM_DAYS * len(SLOTS) * len(ITEM_PROFILES)
     assert df["stock_count"].ge(0).all(), "negative stock is impossible"
     assert df["restocked"].ge(0).all(), "restocked is a count of units added"
     assert not df.duplicated(["date", "item_code", "slot"]).any()
-    assert df["date"].nunique() == N_DAYS
+    assert df["date"].nunique() == SIM_DAYS
 
 
 def main() -> None:

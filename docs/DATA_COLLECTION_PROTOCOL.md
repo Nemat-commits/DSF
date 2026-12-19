@@ -1,9 +1,10 @@
 # How to collect the real 14-day log (for a genuine field visit)
 
 This pack is for collecting **actual** data if you or a classmate can visit a
-shop with the owner's permission. It does not replace the simulated dataset
-currently used by the pipeline. Only swap `data/raw/shop_log_14days.csv` for a
-real log once you have consent.
+shop with the owner's permission. The pipeline already runs on a real log from one
+store (26 Nov – 9 Dec 2026, pseudonymised); this pack is how a second shop, or a
+longer collection, is gathered. Only swap `data/raw/shop_log_14days.csv` once the
+shopkeeper has agreed and the log is complete.
 
 **Companion documents.** `FIELD_VISIT_SCRIPT.md` has the exact words to say
 (English, Roman Urdu and Urdu), the counting rules and the photo rules;
@@ -12,8 +13,9 @@ slip, and `outputs/reports/field_log_blank_template.pdf` holds the blank log
 sheets. Convert it and check it with
 `PYTHONPATH=src .venv/bin/python -m dsf.import_log path/to/log.csv --out
 data/raw/shop_log_14days.csv` (it maps your column names, renames slots, replaces
-product names with codes and reports anything inconsistent), then set
-`DATA_IS_SIMULATED = False` in `src/dsf/config.py` and run `bash run_all.sh`.
+product names with codes and reports anything inconsistent), then update
+`GAP_DAYS` and `GAP_REASONS` in `src/dsf/config.py` for any closed or missed days
+and run `bash run_all.sh`.
 
 ## 1. Ask first — plain-language consent note
 
@@ -30,7 +32,7 @@ Keep that note private; do not publish names or signatures.
 
 ## 2. What to record, exactly
 
-Fields required by the brief (same as the simulated CSV):
+Fields required by the brief (same five columns as the working log):
 
 | Field | How to fill it |
 |---|---|
