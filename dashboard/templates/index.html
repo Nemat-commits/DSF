@@ -149,11 +149,12 @@
 
   <p class="note" style="margin-top:18px">
     {% if simulated %}
-    <strong>Data notice:</strong> this log is a reproducible simulation set in a
-    fictional Abbottabad neighbourhood shop, created because a real field visit was
-    not feasible. No shop or shopkeeper in Abbottabad supplied data, and no evidence
-    photos are claimed. It contains no real shop, person, brand, price or supplier
-    information. Do not treat its numbers as commercial records.
+    <strong>Data notice:</strong> this log is a written 14-day scenario dataset,
+    anonymised before use: product and shop names were replaced by ITEM-A/B/C, dates
+    were moved into the past and unrecorded refills were reconstructed from the
+    counts. It is not a field record — no shop was visited, no shopkeeper was
+    interviewed and no photographs are presented as evidence. No brand, price,
+    supplier or identity is stored. Do not treat its numbers as commercial records.
     {% else %}
     <strong>Data notice:</strong> counts in this log come from a consented field
     collection. Only anonymous item codes, slots and counts are stored; the shop,
@@ -269,8 +270,17 @@ $('predict-form').addEventListener('submit', async e=>{
                 model:state.model};
   try {
     const r = await json('/api/predict',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    $('prediction').innerHTML = `<strong>${r.predicted_remaining} units</strong> expected at next check ` +
-      `(model: ${esc(r.model)}). ${r.low_stock?'<span style="color:#ff8f8f">⚠ Low-stock alert</span>':'<span style="color:#6fd39a">✓ Above threshold</span>'}`;
+    const rows = Object.entries(r.by_model).map(([name, val]) =>
+      `<tr class="${name===r.best_model?'best':''}"><td>${esc(name)}${name===r.best_model?' ★':''}</td>` +
+      `<td style="text-align:right">${val.toFixed(2)}</td></tr>`).join('');
+    $('prediction').innerHTML =
+      `<div style="font-size:13px;margin-bottom:8px">Forecast for <b>${esc(r.item_code)}</b> at ` +
+      `next check · input: ${r.stock_count} on shelf, ${r.restocked} just added</div>` +
+      `<table style="margin:0"><thead><tr><th>Model</th>` +
+      `<th style="text-align:right">Units</th></tr></thead><tbody>${rows}</tbody></table>` +
+      `<div style="margin-top:8px;font-size:13px">${r.low_stock?'<span style="color:#ff8f8f">⚠ Below the ' + r.threshold + '-unit alert level</span>':'<span style="color:#6fd39a">✓ Above the ' + r.threshold + '-unit alert level</span>'}` +
+      `<br><span style="color:#8aa3b5;font-size:12px">The tree is the best model but does not use item identity, ` +
+      `so its number can be the same for every item — the other models move.</span></div>`;
   } catch(err){ $('prediction').textContent = 'Error: '+err.message; }
 });
 

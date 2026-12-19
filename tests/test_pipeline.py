@@ -87,6 +87,10 @@ def test_dashboard_endpoints():
     })
     assert result.status_code == 200
     assert 0 <= result.json["predicted_remaining"] <= 100
+    by_model = result.json["by_model"]
+    assert set(by_model) == set(metrics["models"]) | {"persistence"}
+    assert by_model["persistence"] == 18            # baseline is "next = now"
+    assert isinstance(result.json["low_stock"], bool)
 
 
 def test_working_log_is_clean_and_anonymised():
@@ -142,3 +146,30 @@ def test_validator_flags_a_hand_typed_mistake():
     assert "negative" in problems
     assert "without a recorded refill" in problems
     assert "no check at all" not in problems
+
+
+def test_import_log_converts_a_handwritten_style_table(tmp_path):
+    """The converter is what makes 'send me your log' true."""
+    from dsf.import_log import convert
+
+    source = tmp_path / "log.md"
+    source.write_text(
+        "| date | check slot | product | shelf count | refill | notes |\n"
+        "| :--- | :--- | :--- | ---: | ---: | :--- |\n"
+        "| 2026-12-01 | pre_morning | My Tea 95g | 12 | 0 | opening |\n"
+        "| 2026-12-01 | midday | My Tea 95g | 8 | 0 | |\n"
+        "| 2026-12-01 | pre_evening | My Tea 95g | 15 | 0 | refill not written |\n"
+        "| 2026-12-01 | post_evening | My Tea 95g | 9 | 0 | |\n",
+        encoding="utf-8",
+    )
+    log, mapping = convert(source, shift_days=0)
+
+    assert list(log.columns) == ["date", "item_code", "slot", "stock_count",
+                                 "restocked", "note"]
+    assert mapping == {"My Tea 95g": "ITEM-A"}
+    assert set(log["slot"]) == {"pre_morning", "post_morning", "pre_evening",
+                                "post_evening"}          # midday renamed
+    inferred = log[log["note"].str.contains("inferred")]
+    assert len(inferred) == 1                          # 8 -> 15 with no refill written
+    assert int(inferred["restocked"].iloc[0]) == 7
+    assert validate(log) == []

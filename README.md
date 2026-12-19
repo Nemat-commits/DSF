@@ -75,6 +75,10 @@ PYTHONPATH=src .venv/bin/python -m dsf.import_log my_log.md \
 `data/raw/simulated_baseline_14days.csv`; it never overwrites the working log.
 Tests: `.venv/bin/python -m pytest -q` (the test configuration adds `src` to the path).
 
+**For marking or a demo, open `docs/SUBMISSION_CHECKLIST.md`** — it maps every brief
+requirement to its file, lists the headline numbers, gives a five-minute dashboard
+walkthrough, and states the limitations up front.
+
 ## Repository map
 
 ```
@@ -90,6 +94,7 @@ outputs/reports/                      # PDF report, PPTX slides, notes, blank fi
 docs/DATA_COLLECTION_PROTOCOL.md      # consent + real 14-day collection protocol
 docs/FIELD_VISIT_SCRIPT.md            # exact words to say, counting rules, photo rules
 docs/DATA_REVIEW_supplied_scenario.md # what was wrong with the supplied file and how it was fixed
+docs/SUBMISSION_CHECKLIST.md         # brief requirement → artefact map, demo script, limitations
 dashboard/templates/index.html        # dashboard UI
 tests/                                # schema, pipeline and dashboard smoke tests
 assets/fonts/                         # Caveat font (SIL OFL) for the notes facsimile

@@ -142,12 +142,20 @@ def create_app() -> Flask:
 
         row = one_prediction_row(template.iloc[0], item, slot, stock, restocked)
         prediction = float(_load_model(model).predict(row)[0])
+
+        # Show every model side by side: on this log the winning tree ignores
+        # item identity, so a single number could look unresponsive.
+        by_model = {name: round(max(0.0, float(_load_model(name).predict(row)[0])), 2)
+                    for name in metrics["models"]}
+        by_model["persistence"] = stock
         return jsonify({
             "model": model, "item_code": item, "slot": slot,
             "stock_count": stock, "restocked": restocked,
             "predicted_remaining": round(max(0.0, prediction), 2),
             "low_stock": bool(prediction < metrics["low_stock_threshold"]),
             "threshold": metrics["low_stock_threshold"],
+            "by_model": by_model,
+            "best_model": metrics["best_model"],
         })
 
     @app.route("/api/log")
