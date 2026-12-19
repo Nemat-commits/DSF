@@ -1,0 +1,166 @@
+date,item_code,slot,stock_count,restocked,note
+2026-12-19,ITEM-A,pre_morning,14,0,Store opening
+2026-12-19,ITEM-A,post_morning,13,0,
+2026-12-19,ITEM-A,pre_evening,12,0,
+2026-12-19,ITEM-A,post_evening,6,0,
+2026-12-20,ITEM-A,pre_morning,6,0,
+2026-12-20,ITEM-A,post_morning,5,0,
+2026-12-20,ITEM-A,pre_evening,2,0,Low stock
+2026-12-20,ITEM-A,post_evening,0,0,Stockout - awaiting van
+2026-12-21,ITEM-A,pre_morning,12,12,Morning restock
+2026-12-21,ITEM-A,post_morning,20,8,refill unknown; refill inferred from count rise
+2026-12-21,ITEM-A,pre_evening,18,0,
+2026-12-21,ITEM-A,post_evening,13,0,
+2026-12-22,ITEM-A,pre_morning,13,0,
+2026-12-22,ITEM-A,post_morning,7,0,
+2026-12-22,ITEM-A,pre_evening,7,0,
+2026-12-22,ITEM-A,post_evening,1,0,Low stock
+2026-12-23,ITEM-A,pre_morning,13,12,Morning restock
+2026-12-23,ITEM-A,post_morning,12,0,
+2026-12-23,ITEM-A,pre_evening,12,0,
+2026-12-23,ITEM-A,post_evening,6,0,
+2026-12-24,ITEM-A,pre_morning,6,0,
+2026-12-24,ITEM-A,post_morning,0,0,Stockout - awaiting van
+2026-12-24,ITEM-A,pre_evening,0,0,Stockout - awaiting van
+2026-12-24,ITEM-A,post_evening,0,0,Stockout - awaiting van
+2026-12-25,ITEM-A,pre_morning,12,12,Distributor drop
+2026-12-25,ITEM-A,post_morning,9,0,
+2026-12-25,ITEM-A,pre_evening,9,0,
+2026-12-25,ITEM-A,post_evening,6,0,"Light rain, slow evening"
+2026-12-26,ITEM-A,pre_morning,6,0,
+2026-12-26,ITEM-A,post_morning,11,10,Quick refill from carton
+2026-12-26,ITEM-A,pre_evening,9,0,
+2026-12-26,ITEM-A,post_evening,2,0,Low stock
+2026-12-27,ITEM-A,pre_morning,12,10,Morning restock
+2026-12-27,ITEM-A,post_morning,7,0,
+2026-12-27,ITEM-A,pre_evening,5,0,
+2026-12-27,ITEM-A,post_evening,1,0,Low stock
+2026-12-28,ITEM-A,pre_morning,13,12,Morning restock
+2026-12-28,ITEM-A,pre_evening,10,0,
+2026-12-28,ITEM-A,post_evening,4,0,
+2026-12-29,ITEM-A,pre_morning,14,10,Morning restock
+2026-12-29,ITEM-A,post_morning,8,0,
+2026-12-29,ITEM-A,pre_evening,8,0,
+2026-12-29,ITEM-A,post_evening,6,0,
+2026-12-30,ITEM-A,pre_morning,6,0,
+2026-12-30,ITEM-A,post_morning,5,0,
+2026-12-30,ITEM-A,pre_evening,5,0,
+2026-12-30,ITEM-A,post_evening,0,0,Stockout - awaiting van
+2026-12-31,ITEM-A,pre_morning,12,12,Morning restock
+2026-12-31,ITEM-A,post_morning,10,0,
+2026-12-31,ITEM-A,pre_evening,6,0,
+2026-12-31,ITEM-A,post_evening,2,0,Low stock
+2027-01-01,ITEM-A,pre_morning,14,12,Distributor drop
+2027-01-01,ITEM-A,post_morning,12,0,
+2027-01-01,ITEM-A,pre_evening,8,0,
+2027-01-01,ITEM-A,post_evening,3,0,Low stock
+2026-12-19,ITEM-B,pre_morning,19,0,Store opening
+2026-12-19,ITEM-B,post_morning,12,0,
+2026-12-19,ITEM-B,pre_evening,9,0,
+2026-12-19,ITEM-B,post_evening,2,0,Low stock
+2026-12-20,ITEM-B,pre_morning,20,18,Morning restock
+2026-12-20,ITEM-B,post_morning,17,0,
+2026-12-20,ITEM-B,pre_evening,17,0,
+2026-12-20,ITEM-B,post_evening,10,0,
+2026-12-21,ITEM-B,pre_morning,10,0,
+2026-12-21,ITEM-B,post_morning,7,0,
+2026-12-21,ITEM-B,pre_evening,6,0,
+2026-12-21,ITEM-B,post_evening,0,0,Stockout - awaiting van
+2026-12-22,ITEM-B,pre_morning,18,18,Morning restock
+2026-12-22,ITEM-B,post_morning,13,0,
+2026-12-22,ITEM-B,pre_evening,11,0,
+2026-12-22,ITEM-B,post_evening,5,0,
+2026-12-23,ITEM-B,pre_morning,5,0,
+2026-12-23,ITEM-B,post_morning,0,0,Stockout - awaiting van
+2026-12-23,ITEM-B,pre_evening,0,0,Stockout - awaiting van
+2026-12-23,ITEM-B,post_evening,0,0,Stockout - awaiting van
+2026-12-24,ITEM-B,pre_morning,18,18,Morning restock
+2026-12-24,ITEM-B,post_morning,13,0,
+2026-12-24,ITEM-B,pre_evening,8,0,
+2026-12-24,ITEM-B,post_evening,2,0,Low stock
+2026-12-25,ITEM-B,pre_morning,20,18,Morning restock
+2026-12-25,ITEM-B,post_morning,14,0,
+2026-12-25,ITEM-B,pre_evening,14,0,
+2026-12-25,ITEM-B,post_evening,10,0,"Light rain, slow evening"
+2026-12-26,ITEM-B,pre_morning,10,0,
+2026-12-26,ITEM-B,post_morning,8,0,
+2026-12-26,ITEM-B,pre_evening,19,11,refill unknown; refill inferred from count rise
+2026-12-26,ITEM-B,post_evening,11,0,
+2026-12-27,ITEM-B,pre_morning,11,0,
+2026-12-27,ITEM-B,post_morning,6,0,
+2026-12-27,ITEM-B,pre_evening,5,0,
+2026-12-27,ITEM-B,post_evening,0,0,Stockout - awaiting van
+2026-12-28,ITEM-B,pre_morning,12,12,Morning restock
+2026-12-28,ITEM-B,pre_evening,7,0,
+2026-12-28,ITEM-B,post_evening,3,0,Low stock
+2026-12-29,ITEM-B,pre_morning,3,0,Low stock
+2026-12-29,ITEM-B,post_morning,0,0,Stockout - awaiting van
+2026-12-29,ITEM-B,pre_evening,0,0,Stockout - awaiting van
+2026-12-29,ITEM-B,post_evening,0,0,Stockout - awaiting van
+2026-12-30,ITEM-B,pre_morning,12,12,Morning restock
+2026-12-30,ITEM-B,post_morning,5,0,
+2026-12-30,ITEM-B,pre_evening,0,0,Kids rush after school
+2026-12-30,ITEM-B,post_evening,0,0,Stockout - awaiting van
+2026-12-31,ITEM-B,pre_morning,0,0,
+2026-12-31,ITEM-B,post_morning,0,0,Stockout - awaiting van
+2026-12-31,ITEM-B,pre_evening,0,0,Stockout - awaiting van
+2026-12-31,ITEM-B,post_evening,0,0,Stockout - awaiting van
+2027-01-01,ITEM-B,pre_morning,0,0,
+2027-01-01,ITEM-B,post_morning,0,0,Stockout - awaiting van
+2027-01-01,ITEM-B,pre_evening,0,0,Stockout - awaiting van
+2027-01-01,ITEM-B,post_evening,0,0,Stockout - awaiting van
+2026-12-19,ITEM-C,pre_morning,26,0,Store opening
+2026-12-19,ITEM-C,post_morning,22,0,
+2026-12-19,ITEM-C,pre_evening,21,0,
+2026-12-19,ITEM-C,post_evening,13,0,
+2026-12-20,ITEM-C,pre_morning,13,0,
+2026-12-20,ITEM-C,post_morning,12,0,
+2026-12-20,ITEM-C,pre_evening,8,0,
+2026-12-20,ITEM-C,post_evening,1,0,Low stock
+2026-12-21,ITEM-C,pre_morning,25,24,Morning restock
+2026-12-21,ITEM-C,post_morning,20,0,
+2026-12-21,ITEM-C,pre_evening,20,0,
+2026-12-21,ITEM-C,post_evening,15,0,
+2026-12-22,ITEM-C,pre_morning,15,0,
+2026-12-22,ITEM-C,post_morning,9,0,
+2026-12-22,ITEM-C,pre_evening,8,0,
+2026-12-22,ITEM-C,post_evening,0,0,Stockout - awaiting van
+2026-12-23,ITEM-C,pre_morning,0,0,
+2026-12-23,ITEM-C,post_morning,0,0,Stockout - awaiting van
+2026-12-23,ITEM-C,pre_evening,0,0,Stockout - awaiting van
+2026-12-23,ITEM-C,post_evening,0,0,Customer bought 6 packs
+2026-12-24,ITEM-C,pre_morning,12,12,Morning restock
+2026-12-24,ITEM-C,post_morning,9,0,
+2026-12-24,ITEM-C,pre_evening,5,0,
+2026-12-24,ITEM-C,post_evening,0,0,Stockout - awaiting van
+2026-12-25,ITEM-C,pre_morning,12,12,Morning restock
+2026-12-25,ITEM-C,post_morning,9,0,
+2026-12-25,ITEM-C,pre_evening,8,0,
+2026-12-25,ITEM-C,post_evening,2,0,"Light rain, slow evening"
+2026-12-26,ITEM-C,pre_morning,14,12,Morning restock
+2026-12-26,ITEM-C,post_morning,11,0,
+2026-12-26,ITEM-C,pre_evening,8,0,
+2026-12-26,ITEM-C,post_evening,1,0,Low stock
+2026-12-27,ITEM-C,pre_morning,1,0,Low stock
+2026-12-27,ITEM-C,post_morning,0,0,Stockout - awaiting van
+2026-12-27,ITEM-C,pre_evening,0,0,Stockout - awaiting van
+2026-12-27,ITEM-C,post_evening,0,0,Stockout - awaiting van
+2026-12-28,ITEM-C,pre_morning,24,24,Morning restock
+2026-12-28,ITEM-C,pre_evening,20,0,
+2026-12-28,ITEM-C,post_evening,12,0,
+2026-12-29,ITEM-C,pre_morning,12,0,
+2026-12-29,ITEM-C,post_morning,11,0,
+2026-12-29,ITEM-C,pre_evening,6,0,
+2026-12-29,ITEM-C,post_evening,0,0,Stockout - awaiting van
+2026-12-30,ITEM-C,pre_morning,12,12,Morning restock
+2026-12-30,ITEM-C,post_morning,6,0,
+2026-12-30,ITEM-C,pre_evening,4,0,
+2026-12-30,ITEM-C,post_evening,0,0,Stockout - awaiting van
+2026-12-31,ITEM-C,pre_morning,12,12,Morning restock
+2026-12-31,ITEM-C,post_morning,21,9,refill unknown; refill inferred from count rise
+2026-12-31,ITEM-C,pre_evening,18,0,
+2026-12-31,ITEM-C,post_evening,13,0,
+2027-01-01,ITEM-C,pre_morning,13,0,
+2027-01-01,ITEM-C,post_morning,9,0,
+2027-01-01,ITEM-C,pre_evening,5,0,
+2027-01-01,ITEM-C,post_evening,0,0,Stockout - awaiting van
