@@ -5,11 +5,11 @@ import json
 import joblib
 import pandas as pd
 
-from dsf.config import (FEATURE_COLUMNS, FIGURE_DIR, METRICS, MODEL_DIR,
-                        MODELLING_SET, PREDICTIONS, RAW_LOG, REPORT_DIR, ROOT,
-                        TARGET)
+from dsf.config import (FEATURE_COLUMNS, FIGURE_DIR, GAP_DAYS, METRICS,
+                        MODEL_DIR, MODELLING_SET, PREDICTIONS, RAW_LOG,
+                        REPORT_DIR, ROOT, TARGET)
 from dsf.dashboard_app import create_app
-from dsf.dataset import describe, load_raw, normalise, validate, warnings
+from dsf.dataset import describe, normalise, validate, warnings
 from dsf.features import build_features, split_chronologically
 from dsf.generate_data import simulate_log, validate_log
 
@@ -45,6 +45,11 @@ def test_chronological_split_and_metrics():
     assert metrics["best_model"] in metrics["models"]
     assert all(0 <= m["mae"] < 20 for m in metrics["models"].values())
     assert metrics["baseline_persistence"]["mae"] > 0
+    # The report's split wording is generated from these fields, so they must
+    # describe the committed log rather than a remembered run.
+    assert metrics["low_stock_threshold"] == 6
+    assert metrics["split"]["test_start_day"] > 0
+    assert metrics["split"]["test_rows"] == len(pd.read_csv(PREDICTIONS))
 
 
 def info_rows() -> int:
@@ -58,7 +63,7 @@ def test_saved_artifacts_exist():
         assert joblib.load(MODEL_DIR / f"{name}.joblib") is not None
     log = pd.read_csv(RAW_LOG)
     assert len(pd.read_csv(MODELLING_SET)) == len(log)
-    assert len(pd.read_csv(PREDICTIONS)) == 45
+    assert len(pd.read_csv(PREDICTIONS)) == 33
     assert len(log) == info_rows()
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Report.pdf").stat().st_size > 10_000
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx").stat().st_size > 10_000
@@ -98,10 +103,28 @@ def test_working_log_is_clean_and_anonymised():
     assert list(log.columns)[:5] == ["date", "item_code", "slot", "stock_count",
                                      "restocked"]
     assert set(log["item_code"]) <= {f"ITEM-{c}" for c in "ABC"}
-    assert not any(str(v).lower().startswith(("tapal", "lu ", "knorr", "azan"))
+    assert not any(str(v).lower().startswith(("lays", "match box", "egg", "azan"))
                    for v in log.astype(str).values.ravel())
+    assert len(log) == 129
+    assert log["date"].nunique() == 11
+    assert log["slot"].nunique() == 4
+    assert log["stock_count"].ge(0).all() and log["restocked"].ge(0).all()
     assert validate(log) == []
-    assert any("ITEM-B" in w for w in warnings(log))   # stockouts are expected
+
+
+def test_gaps_are_documented_not_ignored():
+    """The three closed/missed days are excused only because they are declared."""
+    log = pd.read_csv(RAW_LOG)
+    undeclared = " ".join(validate(log, documented_gaps=set()))
+    assert "no check at all" in undeclared          # the gap is real ...
+    assert validate(log) == []                      # ... and declared in config
+    declared = {pd.Timestamp(day).normalize() for day in GAP_DAYS}
+    assert declared == {pd.Timestamp("2026-11-30"), pd.Timestamp("2026-12-01"),
+                        pd.Timestamp("2026-12-06")}
+    notes = " ".join(warnings(log))
+    assert "calendar day(s) of the study window carry no checks" in notes
+    assert "inside an observed day are absent" in notes
+    assert "stock is 0" not in notes                # one stockout is not a warning
 
 
 def _toy_log() -> pd.DataFrame:
@@ -118,6 +141,19 @@ def _toy_log() -> pd.DataFrame:
                              "slot": slot, "stock_count": stock,
                              "restocked": restocked, "note": "toy"})
     return pd.DataFrame(rows)
+
+
+def test_gap_rows_carry_their_interval_length():
+    """A closed day must be visible as a longer interval, not a bumper sale."""
+    toy = _toy_log()
+    # Drop one whole day for both items: the shop was shut.
+    toy = toy[toy["date"] != "2027-02-03"].reset_index(drop=True)
+    features = build_features(normalise(toy))
+    ordered = features[features["date"] > "2027-02-03"].sort_values(
+        ["item_code", "day_index", "slot_index"])
+    first_after_gap = ordered.groupby("item_code").head(1)
+    assert (first_after_gap["days_since_prev"] == 2).all()
+    assert features["days_since_prev"].max() <= 7
 
 
 def test_a_differently_shaped_log_still_builds_features():

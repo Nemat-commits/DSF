@@ -1,10 +1,11 @@
 """Train and compare Linear Regression, Decision Tree and Random Forest.
 
-The split is chronological: the first 10 days train, the final 4 days test.
-MAE (mean absolute error in units left on the shelf) is the headline metric
-because the decision question is an estimate of remaining stock, not a
-classification. A persistence baseline ("tomorrow = today") is reported so the
-tree models' value can be judged fairly.
+The split is chronological: the final ``TEST_DAYS`` calendar days are held out
+(from ``config.TEST_DAYS``), everything earlier trains. On the current log that
+is 6–9 Dec 2026 unseen, 36 scored checks. MAE (mean absolute error in units left
+on the shelf) is the headline metric because the decision question is an estimate
+of remaining stock, not a classification. A persistence baseline ("tomorrow =
+today") is reported so the tree models' value can be judged fairly.
 """
 
 from __future__ import annotations
@@ -97,6 +98,9 @@ def train_and_evaluate(seed: int = SEED, test_days: int = TEST_DAYS) -> dict:
             "test_rows": int(len(test)),
             "train_days": f"{train['date'].min()} to {train['date'].max()}",
             "test_days": f"{test['date'].min()} to {test['date'].max()}",
+            "train_observed_days": int(train["date"].nunique()),
+            "test_observed_days": int(test["date"].nunique()),
+            "test_start_day": int(df["day_index"].max() - test_days + 1),
             "method": "chronological holdout (no shuffling)",
         },
         "models": results,

@@ -1,11 +1,12 @@
 """Read, normalise and describe the shelf log — whatever shape it has.
 
-The simulated log and a genuinely collected log share the same five columns::
+A hand-typed store log and the optional simulated baseline share the same five
+columns::
 
     date,item_code,slot,stock_count,restocked
 
 Nothing in this module assumes three items, fourteen days or four slots, so a
-real consented log can replace the simulation without editing the modelling
+different store log can replace the current one without editing the modelling
 code. ``validate`` returns human-readable problems instead of raising, which is
 what the ``dsf.validate_log`` command prints before you train on hand-typed data.
 """
@@ -17,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from .config import RAW_LOG, SLOTS
+from .config import GAP_DAYS, GAP_REASONS, RAW_LOG, SLOTS
 
 REQUIRED_COLUMNS = ("date", "item_code", "slot", "stock_count", "restocked")
 OPTIONAL_COLUMNS = ("note", "notes", "time", "observer")
@@ -48,7 +49,12 @@ def normalise(df: pd.DataFrame, *, path: str | Path | None = None) -> pd.DataFra
     keep = [c for c in frame.columns if c in REQUIRED_COLUMNS or c in OPTIONAL_COLUMNS]
     keep += [c for c in frame.columns if c not in keep]
     frame = frame[keep]
-    return frame.sort_values(["item_code", "date", "slot"]).reset_index(drop=True)
+    # Sort by the real check order. Alphabetical order would put post_evening
+    # first and make every hand-read row look like it travelled back in time.
+    rank = {slot: i for i, slot in enumerate(SLOTS)}
+    frame["_slot_rank"] = frame["slot"].map(rank).fillna(len(SLOTS)).astype(int)
+    frame = frame.sort_values(["item_code", "date", "_slot_rank", "slot"])
+    return frame.drop(columns="_slot_rank").reset_index(drop=True)
 
 
 def load_raw(path: str | Path | None = None) -> pd.DataFrame:
@@ -77,49 +83,84 @@ def describe(df: pd.DataFrame) -> dict:
     """Small summary used by the report, deck and console output."""
     dates = pd.to_datetime(df["date"])
     slots = slot_order(df)
-    days = dates.nunique()
+    days = sorted(dates.dt.normalize().unique())
     items = sorted(df["item_code"].unique())
+    gaps = missing_days(df)
     return {
         "n_rows": len(df),
         "n_items": len(items),
-        "n_days": int(days),
+        "n_days": len(days),
         "n_slots": len(slots),
         "items": items,
         "slots": slots,
         "sale_slots": sale_slots(df),
         "start": dates.min().date().isoformat(),
         "end": dates.max().date().isoformat(),
-        "checks_per_item_per_day": round(len(df) / max(len(items) * days, 1), 2),
-        "items_per_day": round(len(df) / max(days, 1), 2),
+        "span_days": (dates.max() - dates.min()).days + 1,
+        "gap_days": [day.date().isoformat() for day in sorted(gaps)],
+        "checks_per_item_per_day": round(len(df) / max(len(items) * len(days), 1), 2),
+        "items_per_day": round(len(df) / max(len(days), 1), 2),
         "missing_checks": _missing_checks(df, items, slots),
-        "expected_rows": len(items) * int(days) * len(slots),
+        "expected_rows": len(items) * len(days) * len(slots),
     }
 
 
 def _missing_checks(df: pd.DataFrame, items: list[str], slots: list[str]) -> list[str]:
-    """Checks that the grid says should exist but are absent from the file."""
+    """Scheduled checks absent from a day that was otherwise observed.
+
+    Whole days with no rows are gaps (reported separately); counting their
+    checks here would triple-count the same absence and drown the real result.
+    """
     have = set(zip(df["date"], df["item_code"], df["slot"]))
     out: list[str] = []
-    for day in pd.date_range(df["date"].min(), df["date"].max(), freq="D"):
+    for day in sorted(df["date"].unique()):
         for item in items:
             for slot in slots:
                 if (day, item, slot) not in have:
-                    out.append(f"{day.date()} {item} {slot}")
+                    out.append(f"{pd.Timestamp(day).date()} {item} {slot}")
     return out
 
 
-def validate(df: pd.DataFrame) -> list[str]:
+def missing_days(df: pd.DataFrame) -> dict[pd.Timestamp, list[str]]:
+    """Calendar days inside the study window on which no item was checked.
+
+    The log is arranged as an item × day × slot grid. A day where the shop was
+    shut and a day where the visit was missed look identical in the file, so the
+    only honest treatment is to name both and let the reader decide.
+    """
+    frame = df.copy()
+    frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
+    items = sorted(frame["item_code"].unique())
+    present = set(frame["date"])
+    out: dict[pd.Timestamp, list[str]] = {}
+    for day in pd.date_range(frame["date"].min(), frame["date"].max(), freq="D"):
+        if day not in present:
+            out[day] = items
+    return out
+
+
+def documented_gap_days() -> set[pd.Timestamp]:
+    """The gap days declared in ``config.GAP_DAYS`` (normalised timestamps)."""
+    return {pd.Timestamp(day).normalize() for day in GAP_DAYS}
+
+
+def validate(df: pd.DataFrame,
+             documented_gaps: set | None = None) -> list[str]:
     """Return a list of problems with a log. Empty list means it is usable.
 
     Checks the things that actually break a hand-kept log: duplicate checks,
     impossible counts, refills that were not recorded, and missing days that
-    would silently shorten the study.
+    would silently shorten the study. Days declared in ``config.GAP_DAYS`` are
+    treated as documented, not as defects; pass ``documented_gaps=set()`` to
+    see them again.
     """
     problems: list[str] = []
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"], errors="coerce")
     if df.empty:
         return ["The log has no usable rows (dates or counts could not be read)."]
+    gaps = (documented_gap_days() if documented_gaps is None
+            else {pd.Timestamp(d).normalize() for d in documented_gaps})
 
     unknown_slots = sorted(set(df["slot"]) - set(SLOTS))
     if unknown_slots:
@@ -147,7 +188,7 @@ def validate(df: pd.DataFrame) -> list[str]:
     for item, group in ordered.groupby("item_code"):
         group = group.sort_values(["date", "_slot_rank"])
         full = pd.date_range(group["date"].min(), group["date"].max(), freq="D")
-        missing = sorted(set(full) - set(group["date"]))
+        missing = sorted(set(full) - set(group["date"]) - gaps)
         if missing:
             shown = ", ".join(d.date().isoformat() for d in missing[:5])
             problems.append(
@@ -187,6 +228,27 @@ def warnings(df: pd.DataFrame) -> list[str]:
                 "often, so MAE flatters the model and R² drops; state this in the "
                 "report rather than treating it as an error."
             )
+    gaps = missing_days(frame)
+    if gaps:
+        listed = ", ".join(day.date().isoformat() for day in sorted(gaps))
+        reasons = [f"{day.date().isoformat()} — {GAP_REASONS[day.date().isoformat()]}"
+                   for day in sorted(gaps)
+                   if day.date().isoformat() in GAP_REASONS]
+        out.append(
+            f"{len(gaps)} calendar day(s) of the study window carry no checks: "
+            f"{listed}. "
+            + ("Declared gaps: " + "; ".join(reasons) + ". " if reasons else "")
+            + "They are left empty rather than filled with invented counts, and "
+              "the gap shows up as a longer interval between checks."
+        )
+    missing_checks = describe(frame)["missing_checks"]
+    if missing_checks:
+        shown = "; ".join(missing_checks[:3])
+        out.append(
+            f"{len(missing_checks)} scheduled check(s) inside an observed day are "
+            f"absent (e.g. {shown}). That day's next-check interval is longer for "
+            "the affected item, and no count was invented to close the gap."
+        )
     spread = frame.groupby("item_code")["stock_count"].median()
     if len(spread) > 1 and spread.max() > 0 and spread.min() / spread.max() < 0.4:
         out.append(

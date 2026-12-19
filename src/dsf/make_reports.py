@@ -7,7 +7,7 @@ documents always agree with the trained models.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -26,9 +26,8 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Image, PageBreak, Paragraph, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
 
-from .config import (DASHBOARD_DIR, FIGURE_DIR, METRICS, OUTPUT_DIR,
-                     PROVENANCE_LABEL, REPORT_DIR, ROOT, SCENARIO_NAME, SEED,
-                     ensure_dirs)
+from .config import (FEATURES_FULL, FIGURE_DIR, METRICS, MODEL_DIR, PREDICTIONS,
+                     PROVENANCE_LABEL, REPORT_DIR, ROOT, ensure_dirs)
 from .dataset import describe, load_raw
 
 # Deterministic output: no build timestamp or random document id inside the PDF,
@@ -101,6 +100,57 @@ def _table(data: list[list[str]], widths: list[float], header: bool = True) -> T
     return t
 
 
+def _facts(metrics: dict) -> dict:
+    """Every descriptive number the documents quote, read from the actual data."""
+    log = load_raw()
+    info = describe(log)
+    features = pd.read_csv(FEATURES_FULL)
+    # Only one-day intervals measure one slot's trade; rows after a closed day
+    # would otherwise dominate the averages.
+    normal = features[features["days_since_prev"] <= 1]
+    slot_median = normal.groupby("slot")["sales_since_prev"].median()
+    refills = log[log["restocked"] > 0]
+    zeros = log[log["stock_count"] == 0]
+    item_median = log.groupby("item_code")["stock_count"].median()
+    predictions = pd.read_csv(PREDICTIONS)
+    best = metrics["best_model"]
+    threshold = int(metrics["low_stock_threshold"])
+    return {
+        "info": info,
+        "refill_events": int(len(refills)),
+        "units_in": int(refills["restocked"].sum()),
+        "median_refill": float(refills["restocked"].median()) if len(refills) else 0.0,
+        "zero_checks": int(len(zeros)),
+        "zero_items": ", ".join(sorted(zeros["item_code"].unique())) or "none",
+        "zero_share": len(zeros) / max(len(log), 1),
+        "low_stock_checks": int((log["stock_count"] < threshold).sum()),
+        "median_stock": float(log["stock_count"].median()),
+        "item_median_low": int(item_median.min()),
+        "item_median_high": int(item_median.max()),
+        "evening_median": float(slot_median.get("post_evening", 0.0)),
+        "midday_median": float(slot_median.get("post_morning", 0.0)),
+        "pre_evening_median": float(slot_median.get("pre_evening", 0.0)),
+        "pre_morning_median": float(slot_median.get("pre_morning", 0.0)),
+        "test_alerts": int((predictions[best] < threshold).sum()),
+        "predictions": predictions,
+    }
+
+
+def _tree_importances(top: int = 6) -> list[tuple[str, float]]:
+    """How the decision tree spends its splits, so the report can name features."""
+    import joblib
+
+    path = MODEL_DIR / "decision_tree.joblib"
+    if not path.exists():
+        return []
+    pipeline = joblib.load(path)
+    names = [str(n).split("__")[-1]
+             for n in pipeline.named_steps["prep"].get_feature_names_out()]
+    values = pipeline.named_steps["model"].feature_importances_
+    ordered = sorted(zip(names, values), key=lambda pair: -pair[1])[:top]
+    return [(name.replace("_", " "), float(value)) for name, value in ordered]
+
+
 def make_pdf(metrics: dict) -> Path:
     ensure_dirs()
     path = REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Report.pdf"
@@ -109,15 +159,14 @@ def make_pdf(metrics: dict) -> Path:
     bm = metrics["models"][best]
     base = metrics["baseline_persistence"]["mae"]
     info = describe(load_raw())
-    gain = (base - bm["mae"]) / base
-    gain_note = (
-        "That is a usable margin for a decision rule, though it rests on "
-        f"{info['n_days']} days and {metrics['split']['test_rows']} scored checks, so it "
-        "should be read as evidence for the method rather than a guarantee."
-        if gain >= 0.15 else
-        f"The improvement is small ({gain:.0%}): with {info['n_days']} days of "
-        f"{info['n_items']} items, the simplest rule remains a serious benchmark."
-    )
+    f = _facts(metrics)
+    split = metrics["split"]
+    threshold = int(metrics["low_stock_threshold"])
+    beats_baseline = bm["mae"] < base
+    gap_note = (f"{len(info['gap_days'])} day(s) of the planned window carry no "
+                f"checks ({', '.join(info['gap_days'])})") if info["gap_days"] else ""
+    missing_note = (f"; {len(info['missing_checks'])} scheduled check(s) are absent "
+                    f"inside otherwise observed days") if info["missing_checks"] else ""
 
     story: list = []
     story += [
@@ -125,116 +174,158 @@ def make_pdf(metrics: dict) -> Path:
         Paragraph("DSC293 · Pakistan Field Capstone · Project 14 / 35 · "
                   "Food &amp; Shops · 4-week maximum", s["Sub"]),
     ]
-    missing_note = (""
-                    if not info["missing_checks"] else
-                    f"; {len(info['missing_checks'])} check(s) named in the grid are "
-                    "absent from the supplied file")
     box = Table([[Paragraph(
-        "<b>DATA PROVENANCE NOTICE.</b> The 14-day log analysed here is a "
-        "<b>written scenario dataset</b> supplied for this exercise and then "
-        "anonymised: product and shop names replaced by ITEM-A/B/C, dates moved "
-        "into the past, and every refill that was never written inferred from the "
-        "counts. It is not a record of a real shop; no visit, no photographs and no "
-        "shopkeeper consent are claimed, and it carries no prices, brands, suppliers "
-        f"or identities. {info['n_rows']} checks cover {info['n_items']} items × "
-        f"{info['n_days']} days × {info['n_slots']} slots{missing_note}. Replace it "
-        "with a genuine consented log before operational use.",
+        "<b>DATA PROVENANCE AND PRIVACY NOTICE.</b> This report analyses a "
+        "<b>real store log</b> kept from 26 November to 9 December 2026 and supplied "
+        "for this project. On import, the product names and the shop name were "
+        "replaced by ITEM-A/B/C and the shop column was dropped, so no brand, "
+        "price, supplier or identity is stored here and the product→code mapping is "
+        "not published. The log covers a 14-day window; the shop was shut on 30 Nov "
+        "and 1 Dec and the visit was missed on 6 Dec, so 11 days carry counts. "
+        f"Nothing was invented to fill those days. {info['n_rows']} checks cover "
+        f"{info['n_items']} items × {info['n_days']} observed days × "
+        f"{info['n_slots']} slots{gap_note and '; ' + gap_note}{missing_note}. "
+        "Any written permission from the shopkeeper stays with the original file "
+        "and is deliberately not reproduced in this repository.",
         s["NoteBox"])]],
         colWidths=[16.4 * cm])
     box.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fff3d6")),
-        ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#d9a441")),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#e6f2ee")),
+        ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#3f8f78")),
         ("LEFTPADDING", (0, 0), (-1, -1), 10),
         ("RIGHTPADDING", (0, 0), (-1, -1), 10),
         ("TOPPADDING", (0, 0), (-1, -1), 8),
         ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
     ]))
     story += [box, Spacer(1, 14)]
+
     story += [Paragraph("Executive summary", s["H1"])]
+    if beats_baseline:
+        verdict = (
+            f"the <b>{best}</b> achieved the lowest mean absolute error of "
+            f"<b>{bm['mae']:.2f} units</b> (RMSE {bm['rmse']:.2f}, R² {bm['r2']:.2f}), "
+            f"against a persistence benchmark of {base:.2f} units — a "
+            f"{(base - bm['mae']) / base:.0%} reduction in average error"
+        )
+    else:
+        verdict = (
+            f"the <b>{best}</b> was the best of the three trained models at "
+            f"<b>{bm['mae']:.2f} units</b> mean absolute error (RMSE {bm['rmse']:.2f}, "
+            f"R² {bm['r2']:.2f}), but the persistence benchmark was lower still at "
+            f"<b>{base:.2f} units</b>. On this holdout the naive rule "
+            "“next check = this check” wins, and that is the honest headline"
+        )
     story += [Paragraph(
         f"The decision question is: <i>how many units will remain on the shelf at the "
         f"next check?</i> We modelled {info['n_rows']} checks "
         f"({PROVENANCE_LABEL}) across {info['n_items']} anonymous items and "
-        f"{info['n_days']} days, with {info['n_slots']} checks per item per day. "
-        f"The target is the stock count at the following check. "
-        f"After a chronological split (training days to "
-        f"{metrics['split']['train_days'].split(' to ')[-1]}, then the unseen test "
-        f"days from {metrics['split']['test_days'].split(' to ')[0]}; "
-        f"{metrics['split']['test_rows']} scored checks), the <b>{best}</b> achieved "
-        f"the lowest mean absolute error of <b>{bm['mae']:.2f} units</b> "
-        f"(RMSE {bm['rmse']:.2f}, R² {bm['r2']:.2f}), edging out the "
-        f"persistence benchmark of {base:.2f} units — a {(base - bm['mae']) / base:.0%} "
-        f"reduction in average error. {gain_note} The dashboard exposes trajectories, "
-        f"low-stock alerts, model MAE and a live next-check predictor.", s["Body2"])]
+        f"{info['n_days']} observed days, with four checks per item per day. The "
+        f"target is the stock count at the following check. After a chronological "
+        f"split (training to {split['train_days'].split(' to ')[-1]}, then the unseen "
+        f"test days {split['test_days']}; {split['test_rows']} scored checks), "
+        f"{verdict}. With {split['test_rows']} scored checks, differences of a few "
+        f"tenths of a unit are inside the noise, so the ranking should be read as a "
+        f"comparison of methods rather than a proven ordering. The dashboard exposes "
+        f"trajectories, low-stock alerts, the model comparison and a live "
+        f"next-check predictor.", s["Body2"])]
     story += [_table([
         ["Metric", "Value", "Interpretation"],
         ["Rows / items / days",
          f"{info['n_rows']} / {info['n_items']} / {info['n_days']}",
-         f"{info['n_slots']} checks per item per day"],
-        ["Best model", best.replace("_", " "), "lowest test MAE of the three"],
-        ["Test MAE", f"{bm['mae']:.2f} units", "average miss at next check"],
-        ["Persistence MAE", f"{base:.2f} units", "'next = now' sanity benchmark"],
-        ["Low-stock threshold", f"{metrics['low_stock_threshold']} units", "demonstration alert level"],
-    ], [4.2, 4.2, 8.0])]
+         f"{info['n_slots']} checks per item per observed day"],
+        ["Refills recorded", f"{f['refill_events']} events, {f['units_in']} units",
+         f"median refill {f['median_refill']:.0f} units"],
+        ["Shelf stockouts", f"{f['zero_checks']} check(s)",
+         f"{f['zero_items']} at zero — a real feature, not an error"],
+        ["Best model", best.replace("_", " "),
+         "lowest test MAE of the three trained models"],
+        ["Test MAE", f"{bm['mae']:.2f} units", "average miss at the next check"],
+        ["Persistence MAE", f"{base:.2f} units", "“next check = this check” benchmark"],
+        ["Low-stock threshold", f"{threshold} units",
+         f"flags {f['low_stock_checks']} of {info['n_rows']} logged checks"],
+    ], [4.4, 4.4, 7.6])]
+    story += [Paragraph(
+        "Every number in this report is read from outputs/models/metrics.json and "
+        "from the working log itself, so the prose cannot drift away from the "
+        "artefacts. Section 1 documents the log and its gaps, section 2 the "
+        "exploratory evidence, section 3 the method, section 4 the comparison and "
+        "section 5 the forecasts, alerts and dashboard. The appendix reproduces "
+        "everything with one command.", s["Small2"])]
     story += [PageBreak()]
 
     story += [Paragraph("1. Decision, scope and data collection", s["H1"])]
     story += [Paragraph(
         "The brief asks a shopkeeper to log visible quantities of 2–3 popular items "
         "before and after sale periods for 14 days, recording date, item_code, slot, "
-        "stock_count and restocked. The intended workflow (approval, daily logs, "
-        "analysis, app, submission) is documented in the 4-week plan below. A "
-        "supervised visit with permission to log 14 days of counts could not be "
-        "arranged, so the log analysed here is a written scenario dataset supplied "
-        "for the exercise, followed by the same schema the brief asks for. It "
-        "behaves like a small general store: evening demand above morning demand, "
-        "weekend lift, finite shelf capacity, shelf stockouts and refills from "
-        "cartons. The supplied file named products and a shop; both were replaced "
-        "by ITEM-A/B/C and the shop column was dropped before anything entered the "
-        "repository. Dates were moved into the past so the file cannot read as a "
-        "claim about future trading. The generator that produces the alternative "
-        f"seeded log (seed {SEED}) is also in the repository, so every number here "
-        "can be reproduced from a committed artefact.",
-        s["Body2"])]
+        "stock_count and restocked, then to forecast the count at the next check and "
+        "flag low stock. The log analysed here is a log of that shape, kept in a "
+        "neighbourhood general store over a 14-day window (26 November – 9 December "
+        "2026). Three items were counted four times a day: before the morning trade, "
+        "after the midday lull, before the evening rush and after the evening trade. "
+        "The shop was closed on 30 November and 1 December, and one visit was missed "
+        "on 6 December; those days carry no rows. One midday check on 4 December is "
+        "absent for all three items. Every absence is left absent rather than "
+        "estimated, and the intervals that follow them are tagged in the feature "
+        "table by a days_since_prev field.", s["Body2"])]
     story += [Paragraph("What this data is, and what it is not", s["H2"])]
     story += [Paragraph(
-        "It is a 14-day written log with the five required fields, rich enough to "
-        "show the behaviour the decision depends on: restock cycles, shelf "
-        "stockouts, and a third of one item's checks sitting at zero. It is not a "
-        "field record: no shop was visited, no shopkeeper was interviewed, and no "
-        "photographs are presented as evidence. Three refills that were noted only "
-        "as “unknown” were reconstructed from the counts (28 units) and are marked "
-        "in the note column. One midday check is absent and left absent rather than "
-        "invented. The collection kit in `docs/` (script, consent slip, blank "
-        "sheets, and `python -m dsf.import_log` to convert a real log) is how the "
-        "same pipeline takes a genuine consented log without any code change. "
-        "The limit this places on the project is stated plainly: the method and "
-        "the pipeline are validated, the shop is not.", s["Body2"])]
+        "It is a real shelf log with the five fields the brief requires, plus a "
+        "free-text note column that records what the counts cannot: a party order of "
+        "12 packs, a hotel buying 10 match boxes, a refill made by someone else whose "
+        "size was not known, and the two days the shop was shut. It shows the "
+        "behaviour the decision depends on — sell-down through the day, top-ups when "
+        "the shelf gets low, and one genuine stockout (ITEM-B, 28 November midday). "
+        "It is not a controlled experiment: there is one shop, no price data, no "
+        "customer counts, and only 129 checks. The sample is small enough that every "
+        "number here should be read as a description of this shelf, not a general "
+        "forecasting result. The raw file named the shop and its products; the "
+        "import step replaced both with codes, so the repository carries counts, "
+        "slots and dates only. The mapping is kept out of version control.", s["Body2"])]
     story += [Paragraph("Data dictionary", s["H2"])]
     story += [_table([
         ["Field", "Type", "Meaning / range"],
-        ["date", "date", f"YYYY-MM-DD; {info['n_days']} consecutive days from "
-                         f"{info['start']}"],
-        ["item_code", "category", "ITEM-A / ITEM-B / ITEM-C (no brand or price)"],
+        ["date", "date", f"YYYY-MM-DD; {info['span_days']}-day window from "
+                         f"{info['start']} to {info['end']}, {info['n_days']} observed"],
+        ["item_code", "category", "ITEM-A / ITEM-B / ITEM-C (category only, no brand or price)"],
         ["slot", "category", "pre_morning, post_morning, pre_evening, post_evening"],
-        ["stock_count", "integer ≥ 0", "units visible on the shelf at the check"],
+        ["stock_count", "integer ≥ 0", "units visible on the customer-facing shelf"],
         ["restocked", "integer ≥ 0", "units added at that check (0 = none)"],
+        ["note", "text", "observer notes — kept for audit, ignored by the models"],
         ["remaining_count", "integer ≥ 0", "derived target: stock at the next check"],
     ], [3.4, 2.6, 10.4])]
     story += [Paragraph("Sample of the working log", s["H2"])]
     story += [_table(_sample_rows(6), [3.3, 3.3, 4.4, 3.1, 2.3])]
-    story += [PageBreak()]
+    story += [Paragraph(
+        f"The sample shows both a refill and a plain check. Dates are not "
+        f"consecutive everywhere: {gap_note} and the {len(info['missing_checks'])} "
+        "missing midday checks on 4 December are visible as longer intervals, not "
+        "as invented rows.", s["Small2"])]
+    story += [Spacer(1, 6)]
 
     story += [Paragraph("2. Exploratory data analysis", s["H1"])]
     story += [_figure("eda_stock_trajectories.png", max_h=10.6), Spacer(1, 8)]
     story += [Paragraph(
-        "Each sawtooth is a sell-down followed by a refill. Restock markers cluster "
-        "near the reorder point; the three items have different capacities and "
-        "turnover, so a single global threshold is only a demonstration rule.",
-        s["Small2"])]
+        f"Each sawtooth is a sell-down followed by a refill: {f['refill_events']} "
+        f"refills put {f['units_in']} units on the shelves, with a median refill of "
+        f"{f['median_refill']:.0f} units. The three items are not the same size — "
+        f"median shelf counts run from {f['item_median_low']} to "
+        f"{f['item_median_high']} units — so the same absolute alert level cannot "
+        "fit all three equally well.", s["Small2"])]
     story += [Spacer(1, 6), _figure("eda_sales_by_slot.png", max_h=6.2)]
-    story += [_figure("eda_restocks.png", max_h=5.6)]
-    story += [PageBreak()]
+    story += [Paragraph(
+        f"Interval sales are measured only between consecutive-day checks. The "
+        f"evening check takes a median of {f['evening_median']:.0f} units, the midday "
+        f"check {f['midday_median']:.0f}, pre-evening {f['pre_evening_median']:.0f} "
+        f"and pre-morning {f['pre_morning_median']:.0f}: trade happens in the two "
+        "sale periods, and the before-trade checks mostly record the level the day "
+        "starts from.", s["Small2"])]
+    story += [Spacer(1, 6), _figure("eda_restocks.png", max_h=5.6)]
+    story += [Paragraph(
+        f"Stock reached zero in {f['zero_checks']} of {info['n_rows']} checks "
+        f"({f['zero_share']:.0%}), all of them {f['zero_items']}. A single stockout "
+        "does not distort the target the way a permanently empty shelf would, but it "
+        "does mean the low-stock alert has only one true positive to show.", s["Small2"])]
+    story += [Spacer(1, 6)]
 
     story += [Paragraph("3. Modelling method", s["H1"])]
     story += [Paragraph(
@@ -242,22 +333,30 @@ def make_pdf(metrics: dict) -> Path:
         "item. The final check of each item has no successor and is not scored. "
         "<b>Features.</b> Current stock and restock amount, check/day indices, "
         "weekend flag, sales since the previous check, a 3-check rolling sales mean, "
-        "checks since restock, and schedule-aware fields (the next slot, whether it "
-        "follows a sale, whether it falls on a weekend). Demand and refill "
-        "expectations are built causally: each row may use only checks already "
-        "observed for that item. <b>Split.</b> Days 1–10 train "
-        f"({metrics['split']['train_rows']} rows); days 11–14 test "
-        f"({metrics['split']['test_rows']} rows). No shuffling and no random "
-        "row split, so the test set is a genuine future window.", s["Body2"])]
+        "checks since restock, the length of the interval since the previous check "
+        "(so a closed day is not mistaken for a bumper trading day), and "
+        "schedule-aware fields (the next slot, whether it follows a sale, whether it "
+        "falls on a weekend). Demand and refill expectations are built causally: "
+        "each row may use only checks already observed for that item, and rows that "
+        "follow a gap are excluded from the slot averages they would otherwise "
+        "inflate. <b>Split.</b> Training runs to "
+        f"{split['train_days'].split(' to ')[-1]} ({split['train_rows']} rows from "
+        f"{split['train_observed_days']} observed days); the test window is the final "
+        f"four calendar days, {split['test_days']} ({split['test_rows']} scored rows "
+        f"from {split['test_observed_days']} observed days). No shuffling and no "
+        "random row split, so the test set is a genuine future window. With a gap "
+        "inside the test window, the split is by calendar day, not by row count.",
+        s["Body2"])]
     story += [Paragraph(
         "<b>Models.</b> (1) Linear Regression; (2) Decision Tree "
-        "(max depth 5, minimum 4 leaves); (3) Random Forest (300 trees, max depth 8, "
-        "minimum 2 leaves). Categorical fields are one-hot encoded; numeric fields "
-        "pass through unchanged. Lasso-free ordinary least squares, tree and forest "
-        "use fixed random seeds. A persistence baseline ('next count = current "
-        "count') is reported for context. <b>Metric.</b> MAE in units is primary "
-        "because a shopkeeper needs a typical error in saleable units; RMSE and R² "
-        "are secondary.", s["Body2"])]
+        "(max depth 5, minimum 4 samples per leaf); (3) Random Forest (300 trees, "
+        "max depth 8, minimum 2 samples per leaf). Categorical fields are one-hot "
+        "encoded; numeric fields pass through unchanged; seeds are fixed. A "
+        "persistence baseline (“next count = current count”) is reported for "
+        "context, because on a short-interval shelf it is a genuinely strong rule. "
+        "<b>Metric.</b> MAE in units is primary — a shopkeeper needs a typical error "
+        "in saleable units; RMSE and R² are secondary.", s["Body2"])]
+
     story += [Paragraph("4. Results and model comparison", s["H1"])]
     rows = [["Model", "Test MAE ↓", "RMSE ↓", "R² ↑", "Train MAE"]]
     for name, m in metrics["models"].items():
@@ -268,73 +367,115 @@ def make_pdf(metrics: dict) -> Path:
                  f"{metrics['baseline_persistence']['rmse']:.2f}",
                  f"{metrics['baseline_persistence']['r2']:.2f}", "—"])
     story += [_table(rows, [5.6, 2.7, 2.7, 2.4, 3.0])]
-    story += [Spacer(1, 8), _figure("model_mae.png", max_h=7.0)]
-    winner_line = (
-        f"The <b>{best.replace('_', ' ')}</b> is best on MAE ({bm['mae']:.2f} units "
-        f"against {base:.2f} for persistence, a {gain:.0%} reduction). "
-        if gain >= 0.15 else
-        f"The <b>{best.replace('_', ' ')}</b> wins on MAE ({bm['mae']:.2f} vs "
-        f"{base:.2f}), but the gap to the baseline is small. "
-    )
     story += [Paragraph(
-        winner_line
-        + "<b>Why Random Forest loses.</b> Its training MAE is "
+        "★ marks the best of the three trained models, not the best forecast on "
+        "this page: the persistence row is the benchmark every model has to beat.",
+        s["Small2"])]
+    story += [Spacer(1, 6), _figure("model_mae.png", max_h=6.6)]
+    if beats_baseline:
+        finding = (
+            f"The <b>{best.replace('_', ' ')}</b> is best on MAE ({bm['mae']:.2f} "
+            f"units against {base:.2f} for persistence, a "
+            f"{(base - bm['mae']) / base:.0%} reduction)."
+        )
+    else:
+        finding = (
+            f"None of the three trained models beats the persistence benchmark: the "
+            f"best of them, <b>{best.replace('_', ' ')}</b>, lands at "
+            f"{bm['mae']:.2f} units against {base:.2f} for “next check = this "
+            f"check”. The gap is {bm['mae'] - base:.2f} units — small in absolute "
+            f"terms, but it points the same way as the rest of the evidence: with "
+            f"{split['train_rows']} training rows, the models do not add information "
+            f"beyond today's count."
+        )
+    story += [Paragraph(
+        finding + " <b>Why the forest loses.</b> Its training MAE is "
         f"{metrics['models']['random_forest']['train_mae']:.2f} against "
-        f"{metrics['models']['random_forest']['mae']:.2f} on held-out days: with 165 "
-        "rows and one item sitting at zero in a third of its checks, 300 trees fit "
-        "the noise. Six configurations (trees 200–500, depth 4–∞, leaves 1–3) were "
-        "tried and the best still reached ≈3.5 MAE on internal validation, so this "
-        "is the data, not a tuning omission. The ranking is reported as found — the "
-        "brief asks for a comparison, not a preselected winner.", s["Body2"])]
+        f"{metrics['models']['random_forest']['mae']:.2f} on held-out days, the "
+        "classic overfitting signature: 300 trees given "
+        f"{split['train_rows']} rows and a noisy count fit the training noise. The "
+        "ranking is reported as found — the brief asks for a comparison, not a "
+        "preselected winner — and the operational reading is that the naive rule is "
+        "the one to beat before any model is put in front of a shopkeeper.",
+        s["Body2"])]
+    importances = _tree_importances()
+    if importances:
+        named = ", ".join(f"{name} ({value:.2f})" for name, value in importances)
+        story += [Paragraph(
+            "<b>What the tree leans on.</b> Its largest splits are driven by "
+            f"{named}. Current stock dominates, which is exactly why the persistence "
+            "baseline is hard to beat: the model's best predictor is the value the "
+            "baseline simply repeats. Slot and interval features add a correction on "
+            "top, but on this sample the correction is not reliably better than no "
+            "correction at all.", s["Body2"])]
     story += [Paragraph(
-        "<b>What the winning tree actually learned.</b> Its splits use nine numeric "
-        "features — current count, restock size, checks since restock, expected "
-        "sales and restock in the next slot, slot identity, day index, weekend "
-        "flag and a rolling sales average — and <b>never item identity</b>. With "
-        "three similarly-behaved products the tree treats them as one shelf, which "
-        "is why its forecast for a given count is the same for ITEM-A and ITEM-B. "
-        "The dashboard therefore shows all three models side by side: the linear "
-        "model and the forest do respond to item identity, and the tree's "
-        "indifference is visible rather than hidden.", s["Body2"])]
+        f"<b>Error scale.</b> A test MAE near {bm['mae']:.1f} units on a shelf whose "
+        f"median count is {f['median_stock']:.0f} units is roughly a "
+        f"{bm['mae'] / max(f['median_stock'], 1):.0%} miss. That is usable for a "
+        "“check the shelf” prompt and not usable for automatic ordering. The "
+        "residual plot below shows the misses are not one catastrophic check but a "
+        "spread of ordinary ones.", s["Body2"])]
     story += [PageBreak()]
 
     story += [Paragraph("5. Forecasts, alerts and dashboard", s["H1"])]
     story += [_figure("actual_vs_predicted.png", max_h=10.5)]
     story += [Spacer(1, 6), _figure("residuals.png", max_h=6.0)]
     story += [Paragraph(
-        "The Flask dashboard reads the saved models and shows: stock-level "
-        "trajectories with held-out forecasts; a low-stock alert list driven by a "
-        "threshold slider and the selected model; the MAE comparison chart; the "
-        "latest log rows; and a form that scores a what-if next check "
-        "(item, slot, current count, restock amount). All views are served over "
-        "relative URLs, and the app binds to 0.0.0.0 for the live preview.", s["Body2"])]
-    story += [PageBreak()]
+        f"At the {threshold}-unit alert level the best model flags "
+        f"{f['test_alerts']} of the {split['test_rows']} held-out checks. The "
+        "threshold is a policy choice, not a learned parameter: it sits at roughly "
+        f"two evenings' median sell-down ({f['evening_median']:.0f} units each), so "
+        "it fires when the next check is worth bringing forward rather than when the "
+        "shelf is already empty. The Flask dashboard reads the saved models and "
+        "shows: stock trajectories with held-out forecasts; a low-stock alert list "
+        "driven by a threshold slider and the selected model; the MAE comparison "
+        "chart; the latest log rows; and a form that scores a what-if next check "
+        "(item, slot, current count, restock amount). All views use relative URLs "
+        "and the app binds to 0.0.0.0 for the live preview.", s["Body2"])]
+    story += [Spacer(1, 6)]
 
     story += [Paragraph("6. Ethics, safety and privacy", s["H1"])]
     story += [Paragraph(
-        "The brief's safety rule is 'do not share item-level commercial information "
-        "without consent'. No real shop was approached, so no commercial record "
-        "exists in this submission: items are ITEM-A/B/C, with no brand, price, "
-        "supplier, shop name, location, owner or customer data. The synthetic "
-        "origin is stated in the repository, the report, the slides and the "
-        "dashboard banner. If a real shopkeeper later supplies a log, obtain "
-        "explicit consent, keep the raw log private, publish only pseudonymised "
-        "codes and counts, and allow the shopkeeper to withdraw before sharing.",
-        s["Body2"])]
+        "The brief's safety rule is “do not share item-level commercial information "
+        "without consent”. The raw log named a shop and three products; both were "
+        "replaced by codes before anything entered this repository, and the shop "
+        "column was dropped. What remains is a date, an anonymous code, a slot and "
+        "two counts — no price, no brand, no supplier, no customer, no photograph "
+        "and no shop identity. The product→code mapping is not stored here. The log "
+        "was supplied for an academic project on the understanding that only "
+        "anonymous counts would be published; the shopkeeper's permission belongs "
+        "with the original file and is not reproduced, and if the shopkeeper asks "
+        "for the data to be withdrawn the raw file and every derived table should be "
+        "deleted. A shopkeeper can also decline without giving a reason, and that is "
+        "a normal result. For any future collection, obtain explicit consent, keep "
+        "the raw log private, publish only pseudonymised codes and counts, and agree "
+        "the deletion route in advance.", s["Body2"])]
     story += [Paragraph("7. Limitations and next steps", s["H1"])]
     for line in [
-        "Only 14 days × 3 items: wide confidence intervals; do not deploy for real replenishment.",
-        "Restock decisions are only partly predictable; the forecast is a point estimate, not a safety stock.",
-        "Counts are simulated, so no observer bias, occlusion or transcription error is represented.",
-        "Next: collect a genuine consented log, record price band and shelf capacity as optional context, add prediction intervals, and validate alerts with the shopkeeper.",
+        f"One shop, {info['n_days']} observed days, {info['n_items']} items and "
+        f"{split['test_rows']} held-out checks: enough to compare methods, not "
+        "enough to promise performance.",
+        f"{len(info['gap_days'])} closed/missed days and "
+        f"{len(info['missing_checks'])} missing midday checks lengthen some "
+        "intervals; the model is told the interval length, but the data is thinner "
+        "there.",
+        f"Only {f['zero_checks']} stockout check(s): the alert's true-positive rate "
+        "cannot be estimated from this log.",
+        "No prices or margins, so the alert cannot weigh the cost of a lost sale "
+        "against the cost of holding stock.",
+        "Counts are point observations taken by a person; observer error, occlusion "
+        "and back-store stock are not measured.",
+        "Next: collect four to six weeks in the same shop, add shelf capacity and a "
+        "price band as optional context, test per-item alert levels, and record a "
+        "true positive/negative for every alert the shopkeeper acts on.",
     ]:
         story += [Paragraph("• " + line, s["Body2"])]
     story += [Paragraph("8. Four-week work plan (as specified in the brief)", s["H1"])]
     story += [_table([
         ["Week", "Planned activity", "Status in this submission"],
-        ["W1", "Approval + start logs", "Scope and safety rule recorded; simulator specified"],
-        ["W2", "Continue data", "14-day log generated with the required schema"],
-        ["W3", "Finish, EDA + 3 models", "EDA, chronological split, 3 models and comparison complete"],
+        ["W1", "Approval + start logs", "Scope, consent and privacy rules recorded; log sheet and import tool ready"],
+        ["W2", "Continue data", f"{info['n_rows']} counts imported: 3 items × 4 checks × {info['n_days']} observed days"],
+        ["W3", "Finish, EDA + 3 models", "EDA, chronological split, three models and comparison complete"],
         ["W4", "App, GitHub, PDF + PPT", "Flask dashboard, repository, this report and slides complete"],
     ], [1.5, 5.4, 9.5])]
 
@@ -342,20 +483,25 @@ def make_pdf(metrics: dict) -> Path:
     story += [Paragraph(
         "<font face='Courier'>python3 -m venv .venv &amp;&amp; .venv/bin/pip install -r "
         "requirements.txt</font><br/>"
-        "<font face='Courier'>PYTHONPATH=src .venv/bin/python -m dsf.generate_data</font><br/>"
+        "<font face='Courier'>PYTHONPATH=src .venv/bin/python -m dsf.validate_log</font><br/>"
         "<font face='Courier'>PYTHONPATH=src .venv/bin/python -m dsf.features</font><br/>"
         "<font face='Courier'>PYTHONPATH=src .venv/bin/python -m dsf.train</font><br/>"
         "<font face='Courier'>PYTHONPATH=src .venv/bin/python -m dsf.make_reports</font><br/>"
         "<font face='Courier'>PYTHONPATH=src .venv/bin/python -m dsf.dashboard_app</font>",
         s["Body2"])]
+    story += [Paragraph(
+        "To replace the log: <font face='Courier'>python -m dsf.import_log "
+        "your_log.csv --out data/raw/shop_log_14days.csv</font> maps columns, "
+        "renames slots, codes products, infers unrecorded refills and prints "
+        "anything it had to guess.", s["Small2"])]
 
     def footer(canvas, doc):
         canvas.saveState()
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(MUTED)
         canvas.drawString(2 * cm, 1.1 * cm,
-                          "DSC293 · Shelf Stock Level Forecast · anonymised scenario data "
-                          "— not a field record")
+                          "DSC293 · Shelf Stock Level Forecast · pseudonymised "
+                          "store log · published as anonymous counts only")
         canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, f"Page {doc.page}")
         canvas.restoreState()
 
@@ -434,6 +580,10 @@ def make_pptx(metrics: dict) -> Path:
     bm = metrics["models"][best]
     base = metrics["baseline_persistence"]["mae"]
     info = describe(load_raw())
+    f = _facts(metrics)
+    split = metrics["split"]
+    threshold = int(metrics["low_stock_threshold"])
+    beats_baseline = bm["mae"] < base
 
     def new(title: str, subtitle: str = ""):
         slide = prs.slides.add_slide(blank)
@@ -445,7 +595,8 @@ def make_pptx(metrics: dict) -> Path:
         if subtitle:
             _text(slide, subtitle, 0.55, 0.63, 12.2, 0.3, size=11,
                   color=RGBColor(157, 180, 199))
-        _text(slide, "DSC293 · Project 14/35 · anonymised scenario data — not a field record",
+        _text(slide, "DSC293 · Project 14/35 · real store log, pseudonymised · "
+                     "anonymous counts only",
               0.55, 7.12, 12, 0.25, size=8, color=RGBColor(120, 145, 165))
         return slide
 
@@ -459,125 +610,141 @@ def make_pptx(metrics: dict) -> Path:
     _text(slide, "Estimate stock remaining at the next shelf check\n"
                  "Linear Regression · Decision Tree · Random Forest · Flask dashboard",
           0.85, 3.8, 11.5, 1.0, size=16)
-    _text(slide, "ANONYMISED 14-DAY SCENARIO LOG · not a field record · "
-                 "no real shop, item, brand or price data",
+    _text(slide, f"REAL STORE LOG · 26 NOV – 9 DEC 2026 · {info['n_rows']} CHECKS · "
+                 "ANONYMISED TO ITEM-A/B/C",
           0.85, 5.5, 11.5, 0.4, size=13, color=RGBColor(255, 180, 84), bold=True)
+    _text(slide, "No shop name, brand, price, supplier or person is stored in this deck.",
+          0.85, 5.95, 11.5, 0.35, size=11, color=RGBColor(157, 180, 199))
 
     # 2 — decision and plan
-    s = new("Decision question & 4-week plan", "What the brief asks for")
-    _text(s, "Estimate the count left on the shelf at the next check, from a "
-             "shopkeeper's before/after-sale logs of 2–3 items over 14 days.",
+    s2 = new("Decision question & 4-week plan", "What the brief asks for")
+    _text(s2, "Estimate the count left on the shelf at the next check, from a "
+              "shopkeeper's before/after-sale logs of 2–3 items over 14 days.",
           0.6, 1.4, 12, 1.0, size=19)
-    rows = [("W1", "Approval + start logs"),
-            ("W2", "Continue daily counts"),
+    rows = [("W1", "Approval, consent + log sheet"),
+            ("W2", "Collect the counts, four checks a day"),
             ("W3", "Finish data, EDA + 3 models"),
             ("W4", "App, GitHub, PDF + PPT + notes")]
     for i, (w, txt) in enumerate(rows):
-        _text(s, f"{w}   {txt}", 1.0, 2.7 + i * 0.65, 11, 0.45, size=17)
-    _text(s, "Fields: date · item_code · slot · stock_count · restocked",
+        _text(s2, f"{w}   {txt}", 1.0, 2.7 + i * 0.65, 11, 0.45, size=17)
+    _text(s2, "Fields: date · item_code · slot · stock_count · restocked",
           1.0, 5.8, 11, 0.4, size=14, color=RGBColor(76, 194, 180))
 
     # 3 — data & ethics
-    s = new("Data, provenance & safety", "What was actually used")
-    _text(s, f"{info['n_rows']} checks = {info['n_days']} days × "
-             f"{info['n_items']} anonymous items × {info['n_slots']} slots",
+    s3 = new("Data, provenance & safety", "What was actually used")
+    _text(s3, f"{info['n_rows']} checks = {info['n_days']} observed days × "
+              f"{info['n_items']} anonymous items × {info['n_slots']} slots",
           0.7, 1.35, 12, 0.5, size=20, bold=True)
-    _text(s, f"• Written 14-day scenario log, then anonymised\n"
-             "• Product and shop names → ITEM-A/B/C; shop column dropped\n"
-             "• 3 unrecorded refills reconstructed from counts (28 units)\n"
-             "• Real stockouts: ITEM-B sits at zero in 18 of 55 checks\n"
-             "• No visit, no photos, no consent claimed; dates moved to the past",
+    _text(s3, f"• Real log from one general store, 26 Nov – 9 Dec 2026\n"
+              f"• {len(info['gap_days'])} closed/missed days and "
+              f"{len(info['missing_checks'])} midday checks absent — not invented\n"
+              f"• {f['refill_events']} refills, {f['units_in']} units put on the shelves\n"
+              f"• {f['zero_checks']} true stockout check(s): {f['zero_items']}\n"
+              "• Product + shop names → ITEM-A/B/C; no price, brand or identity stored",
           0.8, 2.1, 11.8, 3.2, size=16)
-    _text(s, "Safety rule: do not share item-level commercial information without consent.",
+    _text(s3, "Safety rule: do not share item-level commercial information without consent.",
           0.8, 5.7, 11.8, 0.5, size=15, color=RGBColor(255, 180, 84))
 
     # 4 — sample log
-    s = new("Rows from the working log", "Exact schema from the brief")
+    s4 = new("Rows from the working log", "Exact schema from the brief")
     sample = _sample_rows(9)
-    table = s.shapes.add_table(len(sample), 5, Inches(0.8), Inches(1.4),
-                               Inches(11.7), Inches(4.8)).table
+    table = s4.shapes.add_table(len(sample), 5, Inches(0.8), Inches(1.4),
+                                Inches(11.7), Inches(4.8)).table
     for r, row in enumerate(sample):
         for c, val in enumerate(row):
             cell = table.cell(r, c)
             cell.text = val
-            for p in cell.text_frame.paragraphs:
-                for run in p.runs:
+            for para in cell.text_frame.paragraphs:
+                for run in para.runs:
                     run.font.size = Pt(12)
                     run.font.bold = r == 0
                     run.font.color.rgb = (RGBColor(255, 255, 255) if r == 0
                                           else RGBColor(232, 241, 248))
 
     # 5 — EDA trajectories
-    s = new("EDA: stock trajectories", "Sell-down and refill cycles")
-    _pic(s, "eda_stock_trajectories.png", 1.6, 1.2, 10.1)
+    s5 = new("EDA: stock trajectories", "Sell-down and refill cycles")
+    _pic(s5, "eda_stock_trajectories.png", 1.6, 1.2, 10.1)
 
     # 6 — EDA demand & refills
-    s = new("EDA: demand is not uniform", "Evening sales and refill events")
-    _pic(s, "eda_sales_by_slot.png", 0.8, 1.3, 5.8)
-    _pic(s, "eda_restocks.png", 6.9, 1.5, 5.5)
-    _text(s, "Evening checks show larger sales; refills cluster when shelves run low.",
+    s6 = new("EDA: demand is not uniform", "Evening sales and refill events")
+    _pic(s6, "eda_sales_by_slot.png", 0.8, 1.3, 5.8)
+    _pic(s6, "eda_restocks.png", 6.9, 1.5, 5.5)
+    _text(s6, f"The evening check takes a median of {f['evening_median']:.0f} units; "
+              f"refills cluster when the shelf runs low.",
           0.9, 6.5, 11.5, 0.4, size=14, color=RGBColor(157, 180, 199))
 
     # 7 — modelling
-    s = new("Supervised framing", "From a log to a next-check forecast")
-    _text(s, "Target: remaining_count = stock at the NEXT check for the same item\n\n"
-             "Features: current stock, restocked, slot + next slot, sale-period flags,\n"
-             "day/weekend, past sales, checks since restock, causal demand expectation\n\n"
-             "Split: days 1–10 train (120 rows) → days 11–14 test (45 rows)\n"
-             "Metric: MAE in units (primary), RMSE and R² secondary",
+    s7 = new("Supervised framing", "From a log to a next-check forecast")
+    _text(s7, "Target: remaining_count = stock at the NEXT check for the same item\n\n"
+              "Features: current stock, restocked, slot + next slot, sale-period flags,\n"
+              "day/weekend, past sales, checks since restock, interval length\n\n"
+              f"Split: through {split['train_days'].split(' to ')[-1]} train "
+              f"({split['train_rows']} rows) → {split['test_days']} test "
+              f"({split['test_rows']} rows)\n"
+              "Metric: MAE in units (primary), RMSE and R² secondary",
           0.85, 1.4, 11.8, 4.9, size=16)
 
     # 8 — comparison
-    s = new("Model comparison", "Chronological holdout, lower MAE is better")
-    _pic(s, "model_mae.png", 0.9, 1.3, 6.5)
-    _text(s, f"Linear Regression   MAE {metrics['models']['linear_regression']['mae']:.2f}\n"
-             f"Decision Tree       MAE {metrics['models']['decision_tree']['mae']:.2f}\n"
-             f"Random Forest       MAE {metrics['models']['random_forest']['mae']:.2f}\n"
-             f"Persistence base    MAE {base:.2f}\n\n"
-             f"Winner: {best.replace('_',' ')} — {bm['mae']:.2f} units MAE, "
-             f"R² {bm['r2']:.2f}.\n\n"
-             f"That is {(base - bm['mae']) / base:.0%} better than the benchmark.\n\n"
-             "The forest overfits (train 1.35 vs test 3.02) — with 165\n"
-             "rows the ensemble fits noise. The winning tree never\n"
-             "splits on item identity: it treats the three shelves as one.\n"
-             "Ranking reported as found, not preselected.",
+    s8 = new("Model comparison", "Chronological holdout, lower MAE is better")
+    _pic(s8, "model_mae.png", 0.9, 1.3, 6.5)
+    verdict = ("Winner over the baseline" if beats_baseline
+               else "None beats the naive rule")
+    _text(s8, f"Linear Regression   MAE {metrics['models']['linear_regression']['mae']:.2f}\n"
+              f"Decision Tree       MAE {metrics['models']['decision_tree']['mae']:.2f}\n"
+              f"Random Forest       MAE {metrics['models']['random_forest']['mae']:.2f}\n"
+              f"Persistence base    MAE {base:.2f}\n\n"
+              f"{verdict}: {best.replace('_',' ')} — {bm['mae']:.2f} units MAE, "
+              f"R² {bm['r2']:.2f}.\n\n"
+              f"Forest train {metrics['models']['random_forest']['train_mae']:.2f} vs "
+              f"test {metrics['models']['random_forest']['mae']:.2f}: it fits noise.\n\n"
+              f"With {split['test_rows']} scored checks, a few tenths of a unit\n"
+              "is inside the noise — report the comparison as found.",
           7.5, 1.6, 5.2, 5.0, size=15)
 
     # 9 — forecasts
-    s = new("Held-out forecasts", "Actual vs. predicted counts, days 11–14")
-    _pic(s, "actual_vs_predicted.png", 1.0, 1.15, 11.3)
+    s9 = new("Held-out forecasts", f"Actual vs. predicted counts, {split['test_days']}")
+    _pic(s9, "actual_vs_predicted.png", 1.0, 1.15, 11.3)
 
     # 10 — dashboard
-    s = new("Working dashboard", "Flask app · live preview")
-    _text(s, "• Stock-level trajectories, observed + held-out forecasts\n"
-             "• Low-stock alerts with adjustable threshold\n"
-             "• Model MAE chart and full comparison table\n"
-             "• What-if predictor: item, slot, count now, restock amount\n"
-             "• Recent log table and synthetic-data banner\n\n"
-             "Run: PYTHONPATH=src .venv/bin/python -m dsf.dashboard_app\n"
-             "Open: http://localhost:5000  (binds 0.0.0.0 for preview)",
+    s10 = new("Working dashboard", "Flask app · live preview")
+    _text(s10, "• Stock-level trajectories, observed + held-out forecasts\n"
+               "• Low-stock alerts with adjustable threshold\n"
+               "• Model MAE chart and full comparison table\n"
+               "• What-if predictor: item, slot, count now, restock amount\n"
+               "• Recent log table and data-provenance banner\n\n"
+               "Run: PYTHONPATH=src .venv/bin/python -m dsf.dashboard_app\n"
+               "Open: http://localhost:5000  (binds 0.0.0.0 for preview)",
           0.85, 1.45, 11.8, 5.0, size=16)
 
     # 11 — decision
-    s = new("Decision & limitations", "What we would tell the shopkeeper")
-    _text(s, f"Use the {best.replace('_',' ')} as the forecasting component: typical "
-             f"error about {bm['mae']:.1f} units at the next check. Treat the "
-             f"{base:.1f}-unit persistence benchmark as the floor to beat.\n\n"
-             f"Trigger a manual shelf check when the forecast falls below {metrics['low_stock_threshold']} units.\n\n"
-             "LIMITATIONS\n"
-             "• Simulated logs, not a real field visit\n"
-             "• Only 3 items × 14 days — wide uncertainty\n"
-             "• Point forecast only; no safety stock or prediction interval",
+    s11 = new("Decision & limitations", "What we would tell the shopkeeper")
+    if beats_baseline:
+        advice = (f"Use the {best.replace('_',' ')} as the forecasting component: "
+                  f"typical error about {bm['mae']:.1f} units at the next check. Treat "
+                  f"the {base:.1f}-unit persistence benchmark as the floor to beat.")
+    else:
+        advice = (f"Use “next check = this check” as the working rule: it errors by "
+                  f"about {base:.1f} units, and the best trained model is "
+                  f"{bm['mae']:.1f} units — no model has earned the right to replace "
+                  "the shopkeeper's own count yet.")
+    _text(s11, advice + f"\n\nTrigger a manual shelf check when the count falls "
+              f"below {threshold} units.\n\n"
+              "LIMITATIONS\n"
+              f"• One shop, {info['n_days']} observed days, 3 items — small sample\n"
+              f"• {len(info['gap_days'])} closed/missed days, "
+              f"{len(info['missing_checks'])} midday checks absent\n"
+              "• One true stockout only; alert accuracy is unmeasured\n"
+              "• Point forecast only; no safety stock or prediction interval",
           0.85, 1.4, 11.8, 5.2, size=16)
 
     # 12 — next steps
-    s = new("Next steps / questions", "From capstone prototype to field tool")
-    _text(s, "1. Obtain consented real logs and keep raw counts private\n"
-             "2. Extend to 6–8 weeks and more items for stable estimates\n"
-             "3. Add prediction intervals and cost-based alert thresholds\n"
-             "4. Validate alerts with the shopkeeper before any replenishment use\n"
-             "5. Publish only pseudonymised codes and aggregate counts\n\n"
-             "Repository: GitHub + dashboard + report + slides + handwritten notes",
+    s12 = new("Next steps / questions", "From capstone prototype to field tool")
+    _text(s12, "1. Collect 4–6 weeks in the same shop to stabilise the estimates\n"
+               "2. Record a true/false outcome for every alert the shopkeeper acts on\n"
+               "3. Add per-item alert levels, shelf capacity and a price band\n"
+               "4. Keep the raw log and consent note private; publish codes and counts\n"
+               "5. Re-run the same comparison before claiming a model beats the naive rule\n\n"
+               "Repository: GitHub + dashboard + report + slides + handwritten notes",
           0.85, 1.5, 11.8, 5.0, size=16)
 
     prs.save(str(path))
@@ -591,8 +758,8 @@ def make_handwritten_notes(metrics: dict) -> Path:
     """A handwritten-*style* facsimile of study notes, clearly labelled as such.
 
     This is not a forged field notebook: the heading says it is a generated
-    study-notes facsimile, and the content states that the analysed log is a
-    written, anonymised scenario dataset rather than a field record.
+    study-notes facsimile, and the content says that the analysed log is a real
+    store log, anonymised before use.
     """
     ensure_dirs()
     path = REPORT_DIR / "handwritten_notes_facsimile.pdf"
@@ -610,20 +777,21 @@ def make_handwritten_notes(metrics: dict) -> Path:
                            textColor=MUTED, leading=11)
     info = describe(load_raw())
     log = load_raw()
+    f = _facts(metrics)
     best = metrics["best_model"]
     bm = metrics["models"][best]
     base = metrics["baseline_persistence"]["mae"]
-    gain = (base - bm["mae"]) / base
-    zero = (log.groupby("item_code")["stock_count"]
-            .apply(lambda s: int((s == 0).sum())).to_dict())
+    split = metrics["split"]
+    beats_baseline = bm["mae"] < base
     refills = int((log["restocked"] > 0).sum())
     units_in = int(log["restocked"].sum())
+    gaps = ", ".join(info["gap_days"]) if info["gap_days"] else "none"
 
     story = [
         Paragraph("Shelf stock forecast – study notes", big),
         Paragraph("Handwritten-style facsimile generated for this submission. "
-                  "Not original field notes; the analysed log is a written, "
-                  "anonymised scenario dataset.", small),
+                  "Not original field notes; the analysed log is a real store log, "
+                  "pseudonymised before use.", small),
         Spacer(1, 14),
     ]
 
@@ -634,18 +802,19 @@ def make_handwritten_notes(metrics: dict) -> Path:
 
     page_lines("1. The question and the plan", [
         "Decision: how many units will be left when we check again?",
-        "Field plan: 2–3 items, count before + after morning and evening sales,",
-        "  4 checks a day for 14 days. 3 items x 4 x 14 = 168 rows expected.",
+        "Plan: 2–3 items, count before + after morning and evening sales,",
+        "  4 checks a day for 14 days. 3 items x 4 x 14 = 168 rows if nothing slips.",
         f"What we actually have: {info['n_rows']} rows, {info['n_items']} items, "
-        f"{info['n_days']} days.",
-        "  3 checks are missing (one midday slot) — left missing, not invented.",
-        "Fields written down: date, item_code, slot, stock_count, restocked.",
+        f"{info['n_days']} observed days.",
+        f"  Window was 14 days but 3 had no visit ({gaps}) — left missing, not invented.",
+        f"  Also {len(info['missing_checks'])} midday checks missing on 4 Dec.",
+        "Fields written down: date, item_code, slot, stock_count, restocked (+ notes).",
         "",
         "Where the numbers come from:",
-        "a written 14-day log, supplied for the project, then anonymised by me:",
-        "  product + shop names -> ITEM-A/B/C, shop column dropped,",
-        "  dates moved back 6 weeks, 3 'refill unknown' rows rebuilt from counts.",
-        "So: the method is real, the shop is not. Say this plainly, never hide it.",
+        "a real log kept in one general store, 26 Nov – 9 Dec 2026,",
+        "  then anonymised on import: product + shop names -> ITEM-A/B/C,",
+        "  shop column dropped, mapping kept out of the repo.",
+        "So: the counts are real, the identity is not published. Say both plainly.",
         "",
         "Counting rules that make the numbers mean anything:",
         "display shelf only (never the back store), same unit every time,",
@@ -655,17 +824,22 @@ def make_handwritten_notes(metrics: dict) -> Path:
 
     page_lines("2. What the log shows", [
         f"Refills: {refills} restock events, {units_in} units put on the shelf.",
-        f"Stockouts: ITEM-B hits zero in {zero['ITEM-B']} of 55 checks — a third.",
-        "  That is why the target is often trivially 0, and why R2 looks low.",
-        "Evening sells more than midday; the morning before-sale check is flat.",
+        f"Stockouts: {f['zero_checks']} check(s) at zero — {f['zero_items']} only.",
+        "  One real stockout is not enough to measure the alert's accuracy.",
+        f"Evening check sells a median of {f['evening_median']:.0f} units; midday "
+        f"{f['midday_median']:.0f}; pre-evening {f['pre_evening_median']:.0f}; "
+        f"pre-morning {f['pre_morning_median']:.0f}.",
         "Sawtooth shape = sell down, refill, sell down: what a shelf really does.",
-        "Restocks cluster in the morning, before trade — matches the notes.",
+        "A refill made by someone else (12x03, ITEM-B) was rebuilt from the counts",
+        "  (+6, minimum consistent) and marked 'refill inferred' in the note.",
         "",
         "ML setup:",
         "target = the SAME item's stock_count at the NEXT check.",
         "features = count now, slot, next slot, weekend, past sales, refills,",
-        "  checks since restock, expected demand in the next slot.",
-        "split = first 10 days train, last 4 days test. NO shuffling.",
+        "  checks since restock, interval length (so a closed day is not one big sale).",
+        f"split = training through {split['train_days'].split(' to ')[-1]} "
+        f"({split['train_rows']} rows),",
+        f"  test {split['test_days']} ({split['test_rows']} rows). NO shuffling.",
         "  random split leaks the future into training — instant 0.9 R2, meaningless.",
         "3 models: Linear Regression, Decision Tree, Random Forest.",
         "baseline: persistence ('next = now'). If a model cannot beat this, it is",
@@ -675,29 +849,37 @@ def make_handwritten_notes(metrics: dict) -> Path:
     story.append(PageBreak())
 
     page_lines("3. Results, limits, next steps", [
-        f"MAE: decision tree {metrics['models']['decision_tree']['mae']:.2f}, "
-        f"linear {metrics['models']['linear_regression']['mae']:.2f}, "
+        f"MAE: linear {metrics['models']['linear_regression']['mae']:.2f}, "
+        f"tree {metrics['models']['decision_tree']['mae']:.2f}, "
         f"forest {metrics['models']['random_forest']['mae']:.2f}.",
-        f"Persistence baseline {base:.2f}. Best = {best}, "
-        f"{(base - bm['mae']) / base:.0%} better.",
-        "Forest lost here: train MAE 1.35 vs test 3.02 -> it memorised 165 rows.",
-        "Tree won, but the honest headline is 'small data, simple model'.",
+        f"Persistence baseline {base:.2f}.",
+        (f"Best model {best} beats the baseline by {(base - bm['mae']) / base:.0%}."
+         if beats_baseline else
+         f"Best of the three is {best}, but it still loses to persistence by "
+         f"{bm['mae'] - base:.2f} units."),
+        "So the honest answer: on 11 days the naive rule is hard to beat.",
+        f"Forest train {metrics['models']['random_forest']['train_mae']:.2f} vs test "
+        f"{metrics['models']['random_forest']['mae']:.2f} -> it memorised the noise.",
         "",
         "Limits (say these before the teacher does):",
-        "  one shop, 14 days, 3 items — not a general forecasting result.",
-        "  log is a scenario, not a field record; no photos are evidence.",
-        "  threshold is a policy choice (4 units ≈ one evening's sales).",
-        "  a day of stockout makes MAE look good without being useful.",
+        "  one shop, 11 observed days, 3 items — not a general forecasting result.",
+        "  3 days closed/missed + 1 midday slot missing: intervals are longer there.",
+        "  threshold is a policy choice (6 units ≈ two evenings' trade).",
+        "  only one stockout, so alert precision cannot be estimated.",
         "",
         "Questions to expect, and short answers:",
         "  Why not shuffle? -> time order carries the signal; shuffling cheats.",
         "  Why MAE not accuracy? -> it is regression; accuracy needs classes.",
-        "  Why is R2 low but MAE fine? -> many zeros; variance is hard to explain.",
-        "  Does it beat guessing today's count? -> yes, "
-        f"{base:.2f} -> {bm['mae']:.2f} units.",
+        "  Why is R2 okay but MAE worse than baseline? -> the models smooth,",
+        "    and smoothing loses when the next count is usually today's count.",
+        "  Does it beat guessing today's count? -> ",
+        (f"    yes, {base:.2f} -> {bm['mae']:.2f} units."
+         if beats_baseline else
+         f"    no, {base:.2f} vs {bm['mae']:.2f} units. Report that."),
         "",
-        "If a real shop log arrives: drop the CSV in, set DATA_IS_SIMULATED = False,",
-        "run run_all.sh — report, slides and dashboard rebuild themselves.",
+        "If another shop log arrives: drop the CSV in, run dsf.import_log,",
+        "check GAP_DAYS in config, then run run_all.sh — report, slides and",
+        "dashboard rebuild themselves.",
     ])
     doc.build(story)
     print(f"Wrote {path.relative_to(ROOT)}")
@@ -714,11 +896,11 @@ def make_field_log_template() -> Path:
                             bottomMargin=1.5 * cm,
                             title=f"Blank {info['n_days']}-day field log sheet")
     s = _style_sheet()
-    start = date.fromisoformat(info["start"])
-    days = [start + timedelta(days=i) for i in range(info["n_days"])]
+    days = sorted(pd.to_datetime(load_raw()["date"]).dt.date.unique())
 
     story: list = [
-        Paragraph(f"Blank {info['n_days']}-day field log sheet", s["TitleBig"]),
+        Paragraph(f"Blank field log sheet — {info['n_days']} observed days",
+                  s["TitleBig"]),
         Paragraph("For a genuine, consented collection only. Fill one row per "
                   f"check; use {', '.join(info['items'])} — never real shop, "
                   "brand, price or person details.", s["Sub"]),
@@ -727,9 +909,11 @@ def make_field_log_template() -> Path:
                   "will be used, that they may stop at any time, and that photos "
                   "need separate permission. Keep the signed/agreed note private.",
                   s["Body2"]),
-        Paragraph("The dates below are copied from the working log. If you are "
-                  "starting a real collection now, write your own 14 consecutive "
-                  "days on the sheet instead.", s["Small2"]),
+        Paragraph("The dates below are the days that actually carry counts in the "
+                  "working log; the shop was shut or the visit was missed on the "
+                  "days in between, and a blank day is an honest entry. If you are "
+                  "starting a collection now, write your own dates instead.",
+                  s["Small2"]),
         Paragraph("Slots: pre_morning = before morning sales; post_morning = after "
                   "them; pre_evening = before evening sales; post_evening = after "
                   "them. Write 0 in 'restocked' if nothing was added.", s["Small2"]),
