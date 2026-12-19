@@ -62,19 +62,22 @@
 </head>
 <body>
 <header>
-  <h1>Shelf Stock Level Forecast <span class="badge">SIMULATED FIELD LOG</span></h1>
+  <h1>Shelf Stock Level Forecast
+    {% if simulated %}<span class="badge">SIMULATED FIELD LOG</span>
+    {% else %}<span class="badge">CONSENTED FIELD LOG</span>{% endif %}</h1>
   <div class="sub">DSC293 · Pakistan Field Capstone · Project 14/35 ·
-      fictional Abbottabad shop scenario · 14 daily checks × 3 anonymous items ·
-      decision: how much will be left at the next check?</div>
+      {{ summary.n_rows }} checks over {{ summary.n_days }} days ×
+      {{ summary.n_items }} anonymous items · decision: how much will be left
+      at the next check?</div>
 </header>
 <main>
   <div class="cards">
     <div class="card"><div class="label">Best model MAE</div>
       <div class="value" id="kpi-mae">—</div><div class="hint">units at next check</div></div>
     <div class="card"><div class="label">Observations</div>
-      <div class="value" id="kpi-rows">—</div><div class="hint">logged checks in the study</div></div>
+      <div class="value" id="kpi-rows">{{ summary.n_rows }}</div><div class="hint">logged checks in the study</div></div>
     <div class="card"><div class="label">Items / days</div>
-      <div class="value" id="kpi-items">—</div><div class="hint">anonymous codes / dates</div></div>
+      <div class="value" id="kpi-items">{{ summary.n_items }} / {{ summary.n_days }}</div><div class="hint">anonymous codes / dates</div></div>
     <div class="card"><div class="label">Low-stock alerts</div>
       <div class="value" id="kpi-alerts">—</div><div class="hint" id="kpi-alert-hint">forecast below threshold</div></div>
   </div>
@@ -145,14 +148,20 @@
   </div>
 
   <p class="note" style="margin-top:18px">
+    {% if simulated %}
     <strong>Data notice:</strong> this log is a reproducible simulation set in a
     fictional Abbottabad neighbourhood shop, created because a real field visit was
     not feasible. No shop or shopkeeper in Abbottabad supplied data, and no evidence
     photos are claimed. It contains no real shop, person, brand, price or supplier
     information. Do not treat its numbers as commercial records.
+    {% else %}
+    <strong>Data notice:</strong> counts in this log come from a consented field
+    collection. Only anonymous item codes, slots and counts are stored; the shop,
+    its owner and any brand, price or supplier details are not recorded here.
+    {% endif %}
   </p>
 </main>
-<footer>DSC293 Shelf Stock Level Forecast · synthetic-data capstone submission · built with Flask, scikit-learn and matplotlib</footer>
+<footer>DSC293 Shelf Stock Level Forecast · {{ provenance }} capstone submission · built with Flask, scikit-learn and matplotlib</footer>
 
 <script>
 const COLORS = {'ITEM-A':'#e8833a','ITEM-B':'#5cb3e0','ITEM-C':'#6fd39a'};
@@ -220,8 +229,6 @@ function fillMetrics(){
   rows.push({name:'persistence (baseline)', ...m.baseline_persistence});
   tb.innerHTML = rows.map(r=>`<tr class="${r.name===m.best_model?'best':''}"><td>${esc(r.name)}${r.name===m.best_model?' ★':''}</td><td>${r.mae.toFixed(2)}</td><td>${r.rmse.toFixed(2)}</td><td>${r.r2.toFixed(2)}</td><td>${r.train_mae!==undefined?r.train_mae.toFixed(2):'—'}</td></tr>`).join('');
   $('kpi-mae').textContent = m.models[m.best_model].mae.toFixed(2);
-  $('kpi-rows').textContent = '168';
-  $('kpi-items').textContent = '3 / 14';
 }
 
 async function loadSeries(){

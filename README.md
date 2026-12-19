@@ -16,8 +16,12 @@ and a handwritten-style notes sheet.
 > in Abbottabad was visited or supplied data, and no evidence photos are claimed. No
 > item-level commercial information is disclosed. If a real shop later provides a
 > log, obtain explicit consent, keep the raw log private and publish only
-> pseudonymised codes and counts. `docs/DATA_COLLECTION_PROTOCOL.md` and
-> `outputs/reports/field_log_blank_template.pdf` are the kit for doing that.
+> pseudonymised codes and counts. `docs/FIELD_VISIT_SCRIPT.md` (what to say, in
+> English and Roman Urdu), `outputs/reports/field_visit_kit.pdf` (printable, with a
+> permission slip) and `outputs/reports/field_log_blank_template.pdf` are the kit
+> for doing that. A real log drops in unchanged: the pipeline reads whatever items,
+> days and slots the CSV contains, and `python -m dsf.validate_log <csv>` checks it
+> before you train.
 
 ## Results (chronological holdout: train days 1–10, test days 11–14)
 
@@ -60,6 +64,7 @@ outputs/figures/                      # EDA and model charts
 outputs/models/                       # three joblib pipelines + metrics.json
 outputs/reports/                      # PDF report, PPTX slides, notes, blank field log
 docs/DATA_COLLECTION_PROTOCOL.md      # consent + real 14-day collection protocol
+docs/FIELD_VISIT_SCRIPT.md            # exact words to say, counting rules, photo rules
 dashboard/templates/index.html        # dashboard UI
 tests/                                # schema, pipeline and dashboard smoke tests
 assets/fonts/                         # Caveat font (SIL OFL) for the notes facsimile

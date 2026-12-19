@@ -8,10 +8,17 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from .config import (FIGURE_DIR, ITEM_PROFILES, LOW_STOCK_THRESHOLD, TARGET,
-                     ensure_dirs)
+from .config import FIGURE_DIR, LOW_STOCK_THRESHOLD, PROVENANCE_LABEL, TARGET, ensure_dirs
+from .dataset import describe, sale_slots
 
-COLORS = {"ITEM-A": "#e8833a", "ITEM-B": "#3a86b7", "ITEM-C": "#4f9d69"}
+PALETTE = ["#e8833a", "#3a86b7", "#4f9d69", "#8e6bb7", "#b7563a", "#2f8f8f",
+           "#a8862b", "#5f6b7a"]
+
+
+def _colors(df: pd.DataFrame) -> dict[str, str]:
+    """Stable colour per item, however many items the log has."""
+    items = sorted(df["item_code"].unique())
+    return {item: PALETTE[i % len(PALETTE)] for i, item in enumerate(items)}
 
 
 def _save(fig: plt.Figure, name: str) -> None:
@@ -24,18 +31,24 @@ def _save(fig: plt.Figure, name: str) -> None:
 
 def plot_eda(df: pd.DataFrame) -> None:
     """Stock trajectories, sales by slot and restock frequency."""
-    fig, axes = plt.subplots(3, 1, figsize=(10, 10), sharex=True)
-    for ax, (item, profile) in zip(axes, ITEM_PROFILES.items()):
+    info = describe(df)
+    colors = _colors(df)
+    items = info["items"]
+    fig, axes = plt.subplots(len(items), 1, figsize=(10, 3.2 * len(items)),
+                             sharex=True, squeeze=False)
+    axes = axes.ravel()
+    for ax, item in zip(axes, items):
         part = df[df["item_code"] == item]
-        ax.plot(part["date"], part["stock_count"], color=COLORS[item],
+        ax.plot(part["date"], part["stock_count"], color=colors[item],
                 marker="o", markersize=3, linewidth=1.6, label="count at check")
         refills = part[part["restocked"] > 0]
         ax.scatter(refills["date"], refills["stock_count"], marker="^", s=55,
                    color="#1b6b3a", zorder=5, label="restock recorded")
-        ax.axhline(profile["reorder_point"], linestyle="--", linewidth=1,
-                   color="#c0392b", alpha=0.8, label="reorder point")
+        ax.axhline(LOW_STOCK_THRESHOLD, linestyle="--", linewidth=1,
+                   color="#c0392b", alpha=0.8, label="low-stock alert level")
         ax.set_ylabel("units on shelf")
-        ax.set_title(f"{item} — 14-day stock trajectory (simulated log)")
+        ax.set_title(f"{item} — {info['n_days']}-day stock trajectory "
+                     f"({PROVENANCE_LABEL})")
         ax.grid(alpha=0.25)
         ax.legend(fontsize=8, loc="upper left")
     axes[-1].tick_params(axis="x", rotation=45)
@@ -46,11 +59,12 @@ def plot_eda(df: pd.DataFrame) -> None:
 
     fig, ax = plt.subplots(figsize=(8, 4.5))
     sale_rows = df[df["sales_since_prev"] > 0]
+    slots = sale_slots(df)
     ax.boxplot([sale_rows.loc[sale_rows["slot"] == slot, "sales_since_prev"]
-                for slot in ("post_morning", "post_evening")],
-               tick_labels=["after morning sale", "after evening sale"])
+                for slot in slots],
+               tick_labels=[s.replace("_", " ") for s in slots])
     ax.set_ylabel("units sold between checks")
-    ax.set_title("Demand is higher in the evening sale period")
+    ax.set_title("Units sold per sale period in the collected log")
     ax.grid(axis="y", alpha=0.25)
     fig.tight_layout()
     _save(fig, "eda_sales_by_slot.png")
@@ -58,13 +72,15 @@ def plot_eda(df: pd.DataFrame) -> None:
     fig, ax = plt.subplots(figsize=(8, 4))
     counts = df[df["restocked"] > 0].groupby("item_code")["restocked"].agg(
         ["count", "sum"])
-    counts = counts.reindex(list(ITEM_PROFILES))
-    ax.bar(counts.index, counts["count"], color=[COLORS[i] for i in counts.index])
+    counts = counts.reindex(info["items"]).fillna(0)
+    ax.bar(counts.index, counts["count"],
+           color=[colors[i] for i in counts.index])
     for i, (n, total) in enumerate(zip(counts["count"], counts["sum"])):
-        ax.text(i, n + 0.2, f"{n} refills\n{int(total)} units", ha="center", fontsize=9)
+        ax.text(i, n + 0.2, f"{int(n)} refills\n{int(total)} units", ha="center",
+                fontsize=9)
     ax.set_ylim(0, max(counts["count"]) + 3)
     ax.set_ylabel("number of restock events")
-    ax.set_title("Restock events recorded during the 14 days")
+    ax.set_title(f"Restock events recorded during the {info['n_days']} days")
     ax.grid(axis="y", alpha=0.25)
     fig.tight_layout()
     _save(fig, "eda_restocks.png")
@@ -91,13 +107,17 @@ def plot_results(df: pd.DataFrame, predictions: pd.DataFrame,
     _save(fig, "model_mae.png")
 
     best = metrics["best_model"]
-    fig, axes = plt.subplots(3, 1, figsize=(11, 9), sharex=True)
-    for ax, (item, _) in zip(axes, ITEM_PROFILES.items()):
+    colors = _colors(predictions)
+    items = sorted(predictions["item_code"].unique())
+    fig, axes = plt.subplots(len(items), 1, figsize=(11, 3 * len(items)),
+                             sharex=True, squeeze=False)
+    axes = axes.ravel()
+    for ax, item in zip(axes, items):
         part = predictions[predictions["item_code"] == item]
         x = range(len(part))
         ax.plot(x, part["actual"], color="#222222", marker="o", markersize=3,
                 label="actual next count")
-        ax.plot(x, part[best], color=COLORS[item], marker="x", markersize=4,
+        ax.plot(x, part[best], color=colors[item], marker="x", markersize=4,
                 label=f"{best} forecast")
         ax.axhline(LOW_STOCK_THRESHOLD, color="#c0392b", linestyle=":",
                    linewidth=1, label="low-stock threshold")

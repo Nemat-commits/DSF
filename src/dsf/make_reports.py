@@ -24,9 +24,10 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Image, PageBreak, Paragraph, SimpleDocTemplate,
                                 Spacer, Table, TableStyle)
 
-from .config import (DASHBOARD_DIR, FIGURE_DIR, METRICS, OUTPUT_DIR, REPORT_DIR,
-                     ROOT, SCENARIO_NAME, SEED, SLOTS, START_DATE, ensure_dirs,
-                     ITEM_PROFILES)
+from .config import (DASHBOARD_DIR, FIGURE_DIR, METRICS, OUTPUT_DIR,
+                     PROVENANCE_LABEL, REPORT_DIR, ROOT, SCENARIO_NAME, SEED,
+                     ensure_dirs)
+from .dataset import describe, load_raw
 
 NAVY = colors.HexColor("#0e1b2a")
 TEAL = colors.HexColor("#148f83")
@@ -87,6 +88,7 @@ def make_pdf(metrics: dict) -> Path:
     best = metrics["best_model"]
     bm = metrics["models"][best]
     base = metrics["baseline_persistence"]["mae"]
+    info = describe(load_raw())
 
     story: list = []
     story += [
@@ -118,20 +120,25 @@ def make_pdf(metrics: dict) -> Path:
     story += [Paragraph("Executive summary", s["H1"])]
     story += [Paragraph(
         f"The decision question is: <i>how many units will remain on the shelf at the "
-        f"next check?</i> We modelled 168 simulated checks across 3 anonymous items "
-        f"and 14 days, with four checks per day (before and after the morning and "
-        f"evening sale periods). The target is the stock count at the following check. "
-        f"After a chronological split (10 training days, 4 unseen test days; "
+        f"next check?</i> We modelled {info['n_rows']} checks "
+        f"({PROVENANCE_LABEL}) across {info['n_items']} anonymous items and "
+        f"{info['n_days']} days, with {info['n_slots']} checks per item per day. "
+        f"The target is the stock count at the following check. "
+        f"After a chronological split (training days to "
+        f"{metrics['split']['train_days'].split(' to ')[-1]}, then the unseen test "
+        f"days from {metrics['split']['test_days'].split(' to ')[0]}; "
         f"{metrics['split']['test_rows']} scored checks), the <b>{best}</b> achieved "
         f"the lowest mean absolute error of <b>{bm['mae']:.2f} units</b> "
         f"(RMSE {bm['rmse']:.2f}, R² {bm['r2']:.2f}), edging out the "
         f"persistence benchmark of {base:.2f} units. The improvement is small: with "
-        f"only two weeks of three items, the simplest rule remains a serious "
+        f"{info['n_days']} days of {info['n_items']} items, the simplest rule remains a serious "
         f"benchmark. The dashboard exposes trajectories, low-stock alerts, model MAE "
         f"and a live next-check predictor.", s["Body2"])]
     story += [_table([
         ["Metric", "Value", "Interpretation"],
-        ["Rows / items / days", "168 / 3 / 14", "4 checks per item per day"],
+        ["Rows / items / days",
+         f"{info['n_rows']} / {info['n_items']} / {info['n_days']}",
+         f"{info['n_slots']} checks per item per day"],
         ["Best model", best.replace("_", " "), "lowest test MAE of the three"],
         ["Test MAE", f"{bm['mae']:.2f} units", "average miss at next check"],
         ["Persistence MAE", f"{base:.2f} units", "'next = now' sanity benchmark"],
@@ -350,6 +357,7 @@ def make_pptx(metrics: dict) -> Path:
     best = metrics["best_model"]
     bm = metrics["models"][best]
     base = metrics["baseline_persistence"]["mae"]
+    info = describe(load_raw())
 
     def new(title: str, subtitle: str = ""):
         slide = prs.slides.add_slide(blank)
@@ -395,8 +403,9 @@ def make_pptx(metrics: dict) -> Path:
 
     # 3 — data & ethics
     s = new("Data, provenance & safety", "What was actually used")
-    _text(s, "168 checks = 14 days × 3 anonymous items × 4 slots", 0.7, 1.35,
-          12, 0.5, size=20, bold=True)
+    _text(s, f"{info['n_rows']} checks = {info['n_days']} days × "
+             f"{info['n_items']} anonymous items × {info['n_slots']} slots",
+          0.7, 1.35, 12, 0.5, size=20, bold=True)
     _text(s, f"• Seeded simulation; fictional setting: {SCENARIO_NAME}\n"
              "• Realistic weekend lift, evening peaks, reorder points, refills\n"
              "• ITEM-A/B/C only: no brand, price, supplier, shop or person\n"
@@ -569,22 +578,23 @@ def make_handwritten_notes() -> Path:
 
 
 def make_field_log_template() -> Path:
-    """Printable BLANK sheets for a real, consented 14-day collection."""
+    """Printable BLANK sheets for a real, consented collection."""
     ensure_dirs()
+    info = describe(load_raw())
     path = REPORT_DIR / "field_log_blank_template.pdf"
     doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.6 * cm,
                             rightMargin=1.6 * cm, topMargin=1.5 * cm,
                             bottomMargin=1.5 * cm,
-                            title="Blank 14-day field log sheet")
+                            title=f"Blank {info['n_days']}-day field log sheet")
     s = _style_sheet()
-    start = date.fromisoformat(START_DATE)
-    days = [start + timedelta(days=i) for i in range(14)]
+    start = date.fromisoformat(info["start"])
+    days = [start + timedelta(days=i) for i in range(info["n_days"])]
 
     story: list = [
-        Paragraph("Blank 14-day field log sheet", s["TitleBig"]),
+        Paragraph(f"Blank {info['n_days']}-day field log sheet", s["TitleBig"]),
         Paragraph("For a genuine, consented collection only. Fill one row per "
-                  "check; use ITEM-A/B/C, never real shop, brand or price details.",
-                  s["Sub"]),
+                  f"check; use {', '.join(info['items'])} — never real shop, "
+                  "brand, price or person details.", s["Sub"]),
         Paragraph("Consent reminder", s["H2"]),
         Paragraph("Ask the shopkeeper first; explain that only anonymous counts "
                   "will be used, that they may stop at any time, and that photos "
@@ -596,14 +606,14 @@ def make_field_log_template() -> Path:
         PageBreak(),
     ]
 
-    for offset in range(0, 14, 3):
+    for offset in range(0, len(days), 3):
         chunk = days[offset:offset + 3]
         story.append(Paragraph(f"Days {offset + 1}–{offset + len(chunk)}", s["H1"]))
         for day in chunk:
             story.append(Paragraph(day.isoformat(), s["H2"]))
             rows = [["item_code", "slot", "stock_count", "restocked"]]
-            for item in ITEM_PROFILES:
-                for slot in SLOTS:
+            for item in info["items"]:
+                for slot in info["slots"]:
                     rows.append([item, slot, "", ""])
             table = Table(rows, colWidths=[3.0 * cm, 6.0 * cm, 4.4 * cm, 4.4 * cm],
                           rowHeights=[0.45 * cm] + [0.5 * cm] * 12, hAlign="LEFT")
@@ -623,6 +633,179 @@ def make_field_log_template() -> Path:
     return path
 
 
+def make_field_visit_kit() -> Path:
+    """A printable 3-page kit: the words to say, the counting rules, the slip."""
+    ensure_dirs()
+    path = REPORT_DIR / "field_visit_kit.pdf"
+    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.7 * cm,
+                            rightMargin=1.7 * cm, topMargin=1.6 * cm,
+                            bottomMargin=1.6 * cm,
+                            title="Shop visit kit — what to say and how to count")
+    s = _style_sheet()
+    info = describe(load_raw())
+
+    def bullets(items: list[str]) -> list:
+        return [Paragraph(f"• {text}", s["Body2"]) for text in items]
+
+    story: list = [
+        Paragraph("Shop visit kit", s["TitleBig"]),
+        Paragraph("What to say to a shopkeeper, how to count, and a permission "
+                  "slip you can leave behind. Print at A4; take the blank log sheet "
+                  f"({info['n_days']} days) plus a pen. One shop, "
+                  f"{info['n_items']} products, anonymous codes only.", s["Sub"]),
+        Paragraph("Say this — English", s["H1"]),
+        Paragraph(
+            "Assalam-o-alaikum. I am a student doing a 4-week data project for my "
+            "university course. It is about how much stock is left on a shelf at "
+            "different times of day, so a shop can be told when to refill before "
+            "something runs out.", s["Body2"]),
+        Paragraph(
+            f"I would like to count {info['n_items']} of your products — just how many "
+            "packs are on the shelf — four times a day for 14 days. That takes about "
+            "two minutes each time, and I will stay out of the way of customers.", s["Body2"]),
+        Paragraph(
+            "I will write the products as Item A, B and C. I will not record your "
+            "shop's name, your name, prices, or where you buy from, and no rupee "
+            "sales figures go into the project. If you allow it, I would also take a "
+            "photo of the shelf with a small date slip in it — never with anyone's "
+            "face in it.", s["Body2"]),
+        Paragraph(
+            "You can say no, and you can stop me at any time; I will delete what I "
+            "have and not use it. If you like, I will show you the finished chart of "
+            "your own shelf before I submit anything.", s["Body2"]),
+        Paragraph("Say this — Roman Urdu", s["H1"]),
+        Paragraph(
+            "Assalam-o-alaikum. Main ek student hoon, university ke 4 hafte ke data "
+            "project ke liye. Ye project is baare mein hai ke din ke mukhtalif waqt "
+            "par shelf par kitna stock bacha hai, taake waqt par refill kiya ja sake.",
+            s["Body2"]),
+        Paragraph(
+            f"Main aap ke {info['n_items']} products ginna chahta hoon — sirf ye ke shelf "
+            "par kitne packet hain — din mein 4 baar, 14 din tak. Har baar do minute "
+            "lagte hain, aur main customers ke kaam mein rukawat nahi dalunga.",
+            s["Body2"]),
+        Paragraph(
+            "Products ko main Item A, B, C likhunga. Aap ki dukaan ka naam, aap ka "
+            "naam, qeemat, ya aap kahan se maal lete hain — kuch bhi record nahi "
+            "hoga, aur sale ke rupay bhi project mein nahi jayenge. Agar aap ijazat "
+            "dein to shelf ki photo bhi le sakta hoon, sath tareekh ki chit — kisi ke "
+            "chehre ke baghair.", s["Body2"]),
+        Paragraph(
+            "Aap mana kar sakte hain, aur kabhi bhi rok sakte hain — main data delete "
+            "kar dunga. Agar chahein to submit se pehle aap ko aap ki hi shelf ka "
+            "chart dikha dunga.", s["Body2"]),
+        PageBreak(),
+        Paragraph("Promise these — and nothing more", s["H1"]),
+        _table([
+            ["Say yes to", "Never say"],
+            ["anonymous codes and counts only", "“I'll make your sales data”"],
+            ["“stop anytime, I'll delete it”", "“it's only practice, it doesn't matter”"],
+            ["“I'll show you the chart first”", "“your name will be in my report”"],
+            ["“photos only with your permission”", "“just a quick picture”"],
+            ["“two minutes, at your quiet hours”", "“I'll come whenever I like”"],
+        ], [8.3, 8.3]),
+        Spacer(1, 10),
+        Paragraph("If the answer is no", s["H2"]),
+        Paragraph("Thank them and leave. A refusal is a normal result, not an "
+                  "objection to argue with. One shop is enough for this project; "
+                  "never collect from a second shop without the same permission.",
+                  s["Body2"]),
+        Paragraph("How to count, so the numbers mean something", s["H1"]),
+    ]
+    story += bullets([
+        "Count what a customer could take right now, from the display shelf only — "
+        "never the back store, store room, or boxes under the counter. Decide once, "
+        "then keep it identical for all 14 days.",
+        "Count packs and fronts, not weight. If the shelf is two rows deep, count "
+        "what you can actually see and note it once.",
+        "restocked = units added to that shelf since your last check of that item. "
+        "If the shopkeeper refilled while you were away, ask how many. If nobody "
+        "knows, write 0 and put “refill unknown” in note.",
+        "Never fill a gap from memory. A row you did not observe should not exist; "
+        "the checker lists missing days and a gap is honest.",
+        "Write 0, never a blank, when nothing was added.",
+    ])
+    story += [Paragraph("Photos that stay usable", s["H1"])]
+    story += bullets([
+        "One wide photo per check if all products fit the frame; otherwise one per "
+        "product. 56–168 photos for the whole study is plenty.",
+        "Put a small paper slip in the frame: date, time, slot, item code.",
+        "Straight on, whole shelf, flash off; same angle every time so counts stay "
+        "comparable.",
+        "No faces, no customers, no staff, no receipts, no price tags if the owner "
+        "prefers — crop or re-shoot instead of arguing.",
+        "Keep the originals untouched; name files 2026-11-25_post-evening_ITEM-A.jpg "
+        "so they match the log.",
+        "A photo is a cross-check on the count, not the data. If they disagree, fix "
+        "the row from the photo and note it.",
+    ])
+    story += [
+        PageBreak(),
+        Paragraph("Permission slip — leave this with the shopkeeper", s["H1"]),
+        Paragraph("Read the script above first, then fill this in together. "
+                  "Everything is optional except the two signatures and the "
+                  "photo tick-box.", s["Small2"]),
+        Spacer(1, 8),
+    ]
+
+    slip = Table([
+        [Paragraph("<b>Student</b> (name, course, phone)", s["Body2"]),
+         Paragraph("", s["Body2"])],
+        [Paragraph("<b>Date of first visit</b>", s["Body2"]), Paragraph("", s["Body2"])],
+        [Paragraph("<b>Products counted as</b>", s["Body2"]),
+         Paragraph("ITEM-A &nbsp;/&nbsp; ITEM-B &nbsp;/&nbsp; ITEM-C", s["Body2"])],
+        [Paragraph("<b>Checks</b>", s["Body2"]),
+         Paragraph("4 per day (pre_morning, post_morning, pre_evening, "
+                   "post_evening) &nbsp;·&nbsp; 14 days", s["Body2"])],
+        [Paragraph("<b>Shopkeeper</b> (name optional — you can leave this blank)",
+                   s["Body2"]), Paragraph("", s["Body2"])],
+    ], colWidths=[6.6 * cm, 10.0 * cm])
+    slip.setStyle(TableStyle([
+        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#9fb2c2")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BACKGROUND", (0, 0), (0, -1), LIGHT),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+    ]))
+    story += [slip, Spacer(1, 10)]
+
+    agree = Table([
+        [Paragraph(
+            "I have had this project explained to me. I agree that the counts taken "
+            "on my shelf may be used in a student project, anonymously, with no shop "
+            "name, person, price or supplier recorded. I understand I can stop at any "
+            "time and ask for the data to be deleted.", s["Body2"])],
+        [Paragraph(
+            "<b>Photos:</b> &nbsp;&nbsp;☐ shelf photos allowed &nbsp;&nbsp;&nbsp; "
+            "☐ no photos, counts only", s["Body2"])],
+        [Paragraph("<br/><br/>Shopkeeper signature or thumbprint "
+                   "____________________________ &nbsp;&nbsp; Date ____________",
+                   s["Body2"])],
+        [Paragraph("Student signature ____________________________ "
+                   "&nbsp;&nbsp; Date ____________", s["Body2"])],
+    ], colWidths=[16.6 * cm])
+    agree.setStyle(TableStyle([
+        ("BOX", (0, 0), (-1, -1), 1, NAVY),
+        ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#c7d4de")),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fbfdff")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 9),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 9),
+        ("TOPPADDING", (0, 0), (-1, -1), 7),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
+    ]))
+    story += [agree, Spacer(1, 12)]
+    story += [Paragraph(
+        "Keep this slip with your raw log. Do not upload it: the report, the deck and "
+        "the repository carry only the five anonymous columns. If the shopkeeper asks "
+        "for the data to be withdrawn, delete the rows, the photos and the slip, and "
+        "say so in the report.", s["Small2"])]
+
+    doc.build(story)
+    print(f"Wrote {path.relative_to(ROOT)}")
+    return path
+
+
 def main() -> None:
     with METRICS.open(encoding="utf-8") as fh:
         metrics = json.load(fh)
@@ -630,6 +813,7 @@ def main() -> None:
     make_pptx(metrics)
     make_handwritten_notes()
     make_field_log_template()
+    make_field_visit_kit()
 
 
 if __name__ == "__main__":

@@ -13,8 +13,10 @@ import joblib
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_from_directory
 
-from .config import (DASHBOARD_DIR, FIGURE_DIR, LOW_STOCK_THRESHOLD, METRICS,
-                     MODEL_DIR, PROCESSED_DIR, RAW_LOG)
+from .config import (DASHBOARD_DIR, DATA_IS_SIMULATED, FIGURE_DIR,
+                     LOW_STOCK_THRESHOLD, METRICS, MODEL_DIR, PROCESSED_DIR,
+                     PROVENANCE_LABEL, RAW_LOG)
+from .dataset import describe
 from .features import latest_snapshots, one_prediction_row
 
 _MODEL_CACHE: dict = {}
@@ -39,6 +41,7 @@ def create_app() -> Flask:
     with METRICS.open(encoding="utf-8") as fh:
         metrics = json.load(fh)
     snapshots = latest_snapshots(features)
+    summary = describe(raw)
     model_names = list(metrics["models"]) + ["persistence"]
 
     # One compact series per item: full observed history + out-of-sample
@@ -72,6 +75,8 @@ def create_app() -> Flask:
                                model_names=model_names,
                                default_model=metrics["best_model"],
                                threshold=metrics["low_stock_threshold"],
+                               summary=summary, provenance=PROVENANCE_LABEL,
+                               simulated=DATA_IS_SIMULATED,
                                figure_names=sorted(p.name for p in FIGURE_DIR.glob("*.png")))
 
     @app.route("/figures/<path:name>")

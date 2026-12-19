@@ -5,6 +5,15 @@ shop with the owner's permission. It does not replace the simulated dataset
 currently used by the pipeline. Only swap `data/raw/shop_log_14days.csv` for a
 real log once you have consent.
 
+**Companion documents.** `FIELD_VISIT_SCRIPT.md` has the exact words to say
+(English, Roman Urdu and Urdu), the counting rules and the photo rules;
+`outputs/reports/field_visit_kit.pdf` is the printable version with a permission
+slip, and `outputs/reports/field_log_blank_template.pdf` holds the blank log
+sheets. Check any finished log with
+`PYTHONPATH=src .venv/bin/python -m dsf.validate_log path/to/log.csv` before it
+replaces the simulated CSV, then set `DATA_IS_SIMULATED = False` in
+`src/dsf/config.py`.
+
 ## 1. Ask first — plain-language consent note
 
 > Hello, I am a student working on a course project about how shop shelves run

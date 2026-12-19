@@ -15,21 +15,30 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from .config import (FEATURE_COLUMNS, MODELLING_SET, RAW_LOG, ROOT, SALE_PERIODS,
-                     SLOTS, START_DATE, TARGET, ensure_dirs)
+from .config import (FEATURE_COLUMNS, MODELLING_SET, ROOT, SALE_PERIODS, SLOTS,
+                     TARGET, ensure_dirs)
+from .dataset import load_raw, slot_order
 
+# Fallback index for a form submission that names a slot the log never used.
 _SLOT_INDEX = {slot: idx for idx, slot in enumerate(SLOTS)}
 
 
 def build_features(raw: pd.DataFrame | None = None) -> pd.DataFrame:
     """Return the feature table with a (possibly NaN) target column."""
     if raw is None:
-        raw = pd.read_csv(RAW_LOG)
+        raw = load_raw()
+    else:
+        raw = raw.copy()
+        raw["date"] = pd.to_datetime(raw["date"])
+
+    # Slot order and the day counter come from the log itself, so a real
+    # collection with different dates (or fewer of the four slots) works.
+    slots = slot_order(raw)
+    slot_index = {slot: idx for idx, slot in enumerate(slots)}
 
     df = raw.copy()
-    df["date"] = pd.to_datetime(df["date"])
-    df["slot_index"] = df["slot"].map(_SLOT_INDEX).astype(int)
-    df["day_index"] = (df["date"] - pd.Timestamp(START_DATE)).dt.days.astype(int)
+    df["slot_index"] = df["slot"].map(slot_index).astype(int)
+    df["day_index"] = (df["date"] - df["date"].min()).dt.days.astype(int)
     df["is_weekend"] = (df["date"].dt.day_of_week >= 5).astype(int)
     df = df.sort_values(["item_code", "date", "slot_index"]).reset_index(drop=True)
 
@@ -57,8 +66,8 @@ def build_features(raw: pd.DataFrame | None = None) -> pd.DataFrame:
     # The check schedule is known in advance: after an "after sale" check the
     # next check is a "before sale" check (no demand), and vice versa.
     next_slot = grouped["slot"].shift(-1)
-    df["next_slot"] = next_slot.fillna(SLOTS[0])
-    df["next_slot_index"] = df["next_slot"].map(_SLOT_INDEX).astype(int)
+    df["next_slot"] = next_slot.fillna(slots[0])
+    df["next_slot_index"] = df["next_slot"].map(slot_index).astype(int)
     df["next_is_sale"] = df["next_slot"].map(
         lambda s: int(SALE_PERIODS.get(s, 0.0) > 0)).astype(int)
     next_date = grouped["date"].shift(-1).fillna(df["date"] + pd.Timedelta(days=1))
@@ -120,7 +129,7 @@ def split_chronologically(df: pd.DataFrame, test_days: int) -> tuple[pd.DataFram
 
 
 def latest_snapshots(df: pd.DataFrame) -> pd.DataFrame:
-    """Most recent feature row for every (item, slot) pair (12 templates)."""
+    """Most recent feature row for every (item, slot) pair in the log."""
     idx = df.groupby(["item_code", "slot"], sort=True).tail(1).index
     return df.loc[idx].sort_values(["item_code", "slot_index"]).reset_index(drop=True)
 
@@ -131,7 +140,8 @@ def one_prediction_row(template: pd.Series, item_code: str, slot: str,
     row = template.copy()
     row["item_code"] = item_code
     row["slot"] = slot
-    row["slot_index"] = _SLOT_INDEX[slot]
+    row["slot_index"] = (int(template["slot_index"]) if slot == template["slot"]
+                         else _SLOT_INDEX.get(slot, 0))
     row["stock_count"] = int(stock_count)
     row["restocked"] = int(restocked)
     return pd.DataFrame([row])[list(FEATURE_COLUMNS)]

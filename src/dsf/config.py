@@ -28,6 +28,11 @@ SEED = 20261124
 # Fictional setting only. This is a scenario label for the simulator, NOT a
 # claim that any shop in Abbottabad was visited or supplied data.
 SCENARIO_NAME = "Fictional neighbourhood shop in Abbottabad"
+
+# Flip to False only when data/raw/shop_log_14days.csv is replaced by a real,
+# consented log. It controls how the figures, report and deck label the data.
+DATA_IS_SIMULATED = True
+PROVENANCE_LABEL = "simulated log" if DATA_IS_SIMULATED else "consented field log"
 ITEM_CATEGORIES = {
     "ITEM-A": "tea sachets (generic)",
     "ITEM-B": "biscuit packs (generic)",

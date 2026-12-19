@@ -9,6 +9,7 @@ from dsf.config import (FEATURE_COLUMNS, FIGURE_DIR, METRICS, MODEL_DIR,
                         MODELLING_SET, PREDICTIONS, RAW_LOG, REPORT_DIR, ROOT,
                         TARGET)
 from dsf.dashboard_app import create_app
+from dsf.dataset import describe, load_raw, normalise, validate
 from dsf.features import build_features, split_chronologically
 from dsf.generate_data import simulate_log, validate_log
 
@@ -57,7 +58,9 @@ def test_saved_artifacts_exist():
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx").stat().st_size > 10_000
     assert (REPORT_DIR / "handwritten_notes_facsimile.pdf").stat().st_size > 5_000
     assert (REPORT_DIR / "field_log_blank_template.pdf").stat().st_size > 5_000
+    assert (REPORT_DIR / "field_visit_kit.pdf").stat().st_size > 5_000
     assert (ROOT / "docs" / "DATA_COLLECTION_PROTOCOL.md").stat().st_size > 1_000
+    assert (ROOT / "docs" / "FIELD_VISIT_SCRIPT.md").stat().st_size > 2_000
     assert len(list(FIGURE_DIR.glob("*.png"))) >= 6
 
 
@@ -77,3 +80,47 @@ def test_dashboard_endpoints():
     })
     assert result.status_code == 200
     assert 0 <= result.json["predicted_remaining"] <= 100
+
+
+def _toy_log() -> pd.DataFrame:
+    """A small log shaped like a real collection: 2 items, 2 slots, 6 days."""
+    rows = []
+    for item, start in (("ITEM-A", 30), ("ITEM-B", 12)):
+        stock = start
+        for day in pd.date_range("2027-02-01", periods=6):
+            for slot, sold in (("pre_morning", 0), ("post_evening", 4)):
+                stock = max(stock - sold, 3)
+                restocked = 20 if stock <= 6 else 0
+                stock += restocked
+                rows.append({"date": day.date().isoformat(), "item_code": item,
+                             "slot": slot, "stock_count": stock,
+                             "restocked": restocked, "note": "toy"})
+    return pd.DataFrame(rows)
+
+
+def test_a_differently_shaped_log_still_builds_features():
+    """A real log need not have 3 items, 14 days or 4 slots."""
+    toy = normalise(_toy_log())
+    info = describe(toy)
+    assert (info["n_items"], info["n_days"], info["n_slots"]) == (2, 6, 2)
+    assert validate(toy) == []
+
+    features = build_features(toy)
+    assert features["day_index"].min() == 0            # counted from the log itself
+    assert features["slot_index"].nunique() == 2       # no hard-coded four slots
+    assert set(FEATURE_COLUMNS).issubset(features.columns)
+    assert features[TARGET].notna().sum() == 2 * 6 * 2 - 2
+    train, test = split_chronologically(features, 2)
+    assert train["date"].max() < test["date"].min()
+
+
+def test_validator_flags_a_hand_typed_mistake():
+    broken = _toy_log()
+    broken.loc[0, "stock_count"] = 0                   # refill that was never written
+    broken.loc[1, "restocked"] = -5
+    broken = pd.concat([broken, broken.iloc[[0]]], ignore_index=True)  # duplicate check
+    problems = " ".join(validate(normalise(broken)))
+    assert "duplicated" in problems
+    assert "negative" in problems
+    assert "without a recorded refill" in problems
+    assert "no check at all" not in problems
