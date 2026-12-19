@@ -7,7 +7,7 @@ documents always agree with the trained models.
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -16,6 +16,7 @@ from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN
 from pptx.util import Inches, Pt
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
@@ -29,6 +30,11 @@ from .config import (DASHBOARD_DIR, FIGURE_DIR, METRICS, OUTPUT_DIR,
                      PROVENANCE_LABEL, REPORT_DIR, ROOT, SCENARIO_NAME, SEED,
                      ensure_dirs)
 from .dataset import describe, load_raw
+
+# Deterministic output: no build timestamp or random document id inside the PDF,
+# so re-running the pipeline leaves the working tree clean.
+rl_config.invariant = 1
+BUILD_STAMP = datetime(2026, 11, 24, 9, 0, 0)
 
 NAVY = colors.HexColor("#0e1b2a")
 TEAL = colors.HexColor("#148f83")
@@ -363,6 +369,25 @@ def make_pdf(metrics: dict) -> Path:
 
 
 # -------------------------------------------------------------------------- PPT
+def _normalise_zip(path: Path) -> None:
+    """Rewrite an Office file with fixed entry timestamps.
+
+    python-pptx stamps every zip entry with the current time, which would make a
+    rebuild look like a change. Rewriting the archive deterministically keeps
+    ``git status`` clean after ``bash run_all.sh``.
+    """
+    import zipfile
+
+    with zipfile.ZipFile(path) as src:
+        entries = [(info, src.read(info.filename)) for info in src.infolist()]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
+        for info, data in entries:
+            fixed = zipfile.ZipInfo(info.filename, date_time=(2026, 11, 24, 9, 0, 0))
+            fixed.compress_type = zipfile.ZIP_DEFLATED
+            fixed.external_attr = 0o600 << 16
+            out.writestr(fixed, data)
+
+
 def _slide_bg(slide, color=RGBColor(14, 27, 42)):
     fill = slide.background.fill
     fill.solid()
@@ -399,6 +424,11 @@ def make_pptx(metrics: dict) -> Path:
     path = REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx"
     prs = Presentation()
     prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
+    prs.core_properties.title = "Shelf Stock Level Forecast — DSC293 Project 14/35"
+    prs.core_properties.author = "DSC293 capstone"
+    prs.core_properties.created = BUILD_STAMP
+    prs.core_properties.modified = BUILD_STAMP
+    prs.core_properties.last_modified_by = "DSC293 capstone"
     blank = prs.slide_layouts[6]
     best = metrics["best_model"]
     bm = metrics["models"][best]
@@ -551,6 +581,7 @@ def make_pptx(metrics: dict) -> Path:
           0.85, 1.5, 11.8, 5.0, size=16)
 
     prs.save(str(path))
+    _normalise_zip(Path(path))
     print(f"Wrote {path.relative_to(ROOT)}")
     return path
 
