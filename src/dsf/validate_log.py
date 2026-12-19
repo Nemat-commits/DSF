@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 from .config import RAW_LOG, ROOT
-from .dataset import describe, load_raw, text_summary, validate
+from .dataset import describe, load_raw, text_summary, validate, warnings
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -50,6 +50,9 @@ def main(argv: list[str] | None = None) -> int:
     expected = info["n_items"] * info["n_days"] * info["n_slots"]
     print(f"Grid:    {info['n_items']} items × {info['n_days']} days × "
           f"{info['n_slots']} slots = {expected} expected rows, {info['n_rows']} present")
+
+    for note in warnings(df):
+        print(f"\nWARNING  {note}")
 
     problems = validate(df)
     if not problems:

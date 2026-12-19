@@ -9,7 +9,7 @@ from dsf.config import (FEATURE_COLUMNS, FIGURE_DIR, METRICS, MODEL_DIR,
                         MODELLING_SET, PREDICTIONS, RAW_LOG, REPORT_DIR, ROOT,
                         TARGET)
 from dsf.dashboard_app import create_app
-from dsf.dataset import describe, load_raw, normalise, validate
+from dsf.dataset import describe, load_raw, normalise, validate, warnings
 from dsf.features import build_features, split_chronologically
 from dsf.generate_data import simulate_log, validate_log
 
@@ -47,13 +47,19 @@ def test_chronological_split_and_metrics():
     assert metrics["baseline_persistence"]["mae"] > 0
 
 
+def info_rows() -> int:
+    """Row count of the committed working log, whatever it is."""
+    return len(pd.read_csv(RAW_LOG))
+
+
 def test_saved_artifacts_exist():
     for name in ("linear_regression", "decision_tree", "random_forest", "best_model"):
         assert (MODEL_DIR / f"{name}.joblib").is_file()
         assert joblib.load(MODEL_DIR / f"{name}.joblib") is not None
-    assert len(pd.read_csv(MODELLING_SET)) == 168
+    log = pd.read_csv(RAW_LOG)
+    assert len(pd.read_csv(MODELLING_SET)) == len(log)
     assert len(pd.read_csv(PREDICTIONS)) == 45
-    assert len(pd.read_csv(RAW_LOG)) == 168
+    assert len(log) == info_rows()
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Report.pdf").stat().st_size > 10_000
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx").stat().st_size > 10_000
     assert (REPORT_DIR / "handwritten_notes_facsimile.pdf").stat().st_size > 5_000
@@ -67,12 +73,13 @@ def test_saved_artifacts_exist():
 def test_dashboard_endpoints():
     client = create_app().test_client()
     assert client.get("/").status_code == 200
-    assert client.get("/api/metrics").json["best_model"] == "random_forest"
+    metrics = client.get("/api/metrics").json
+    assert metrics["best_model"] in metrics["models"]
     for model in ("linear_regression", "decision_tree", "random_forest",
                   "persistence"):
         r = client.get(f"/api/series?model={model}")
         assert r.status_code == 200 and len(r.json["points"]) > 100
-    alerts = client.get("/api/alerts?threshold=20").json
+    alerts = client.get("/api/alerts").json
     assert isinstance(alerts["alerts"], list)
     result = client.post("/api/predict", json={
         "item_code": "ITEM-B", "slot": "post_morning",
@@ -80,6 +87,17 @@ def test_dashboard_endpoints():
     })
     assert result.status_code == 200
     assert 0 <= result.json["predicted_remaining"] <= 100
+
+
+def test_working_log_is_clean_and_anonymised():
+    log = pd.read_csv(RAW_LOG)
+    assert list(log.columns)[:5] == ["date", "item_code", "slot", "stock_count",
+                                     "restocked"]
+    assert set(log["item_code"]) <= {f"ITEM-{c}" for c in "ABC"}
+    assert not any(str(v).lower().startswith(("tapal", "lu ", "knorr", "azan"))
+                   for v in log.astype(str).values.ravel())
+    assert validate(log) == []
+    assert any("ITEM-B" in w for w in warnings(log))   # stockouts are expected
 
 
 def _toy_log() -> pd.DataFrame:

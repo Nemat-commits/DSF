@@ -1,30 +1,43 @@
-# Simulated 14-day shelf log — data dictionary
+# Raw data
 
-Source: `src/dsf/generate_data.py` (seed `20261124`). This file is a **simulation**
-set in a fictional Abbottabad neighbourhood shop. It is **not** a record of a real
-shop, and no shopkeeper in Abbottabad supplied data. See the top-level README for
-the full disclosure and `docs/DATA_COLLECTION_PROTOCOL.md` for how to gather a
-genuine consented log.
+## Working log — `shop_log_14days.csv`
 
-| Field | Type | Description |
+| Field | Type | Meaning |
 |---|---|---|
-| `date` | date (`YYYY-MM-DD`) | 14 consecutive days starting 2026-10-05 |
-| `item_code` | category | `ITEM-A`, `ITEM-B`, `ITEM-C` — anonymous, no brand/price |
+| `date` | ISO date | day of the check, 2026-11-07 → 2026-11-20 |
+| `item_code` | category | `ITEM-A` / `ITEM-B` / `ITEM-C` (tea, biscuits, noodles — generic) |
 | `slot` | category | `pre_morning`, `post_morning`, `pre_evening`, `post_evening` |
-| `stock_count` | integer ≥ 0 | units visible on the shelf at the check (after any restock) |
-| `restocked` | integer ≥ 0 | units added at that check; 0 means none |
+| `stock_count` | int | sellable units visible on the customer-facing shelf at that check |
+| `restocked` | int | units added to the shelf since the previous check of that item |
+| `note` | text | observer notes ("stockout", "rain", "refill inferred…") — ignored by the models |
 
-Derived modelling target (in `data/processed/modelling_dataset.csv`):
-`remaining_count` = `stock_count` at the next check for the same item.
+165 rows = 3 items × 14 days × 4 checks, minus one midday check
+(2026-11-09, 13:xx) that is absent from the supplied file. It was left absent
+rather than invented.
 
-No shop name, location, owner, customer, supplier, brand or price is recorded.
+### Provenance
 
-## Alternate file: `scenario_supplied_14days.csv`
+A **written 14-day scenario dataset**, supplied for this exercise and anonymised
+in `src/dsf/import_log.py`:
 
-A second, independent 14-day scenario log (165 rows, 3 items, stockouts and a
-real refill cadence), supplied as a markdown table and cleaned here: slot renamed
-to `post_morning`, real brand/shop names replaced by `ITEM-A/B/C`, and three
-`refill unknown` rows filled with the minimum refill consistent with the counts.
-It is **not** wired into the pipeline; `shop_log_14days.csv` remains the working
-log. Provenance, defects and model results are written up in
-`docs/DATA_REVIEW_supplied_scenario.md`.
+- product names and the shop name replaced by `ITEM-A/B/C`; shop column dropped;
+- slots renamed to the four the models use (`post_midday` → `post_morning`);
+- dates moved back 42 days, preserving weekday alignment (the supplied dates were
+  in the future);
+- three refills noted only as "unknown" reconstructed from the counts
+  (+8, +11, +9 units) and flagged in `note`.
+
+It is **not** a record of a real shop. No visit, interview, photograph or consent
+is claimed, and no price, brand, supplier or identity is stored. See
+`docs/DATA_REVIEW_supplied_scenario.md` for the full review, and
+`docs/FIELD_VISIT_SCRIPT.md` for how a genuine consented log is collected.
+
+## `simulated_baseline_14days.csv`
+
+The alternative seeded simulation (168 rows, seed `20261124`), produced only by
+`python -m dsf.generate_data`. Kept so the synthetic baseline is reproducible; it
+is never the working log.
+
+## `field_log_template.csv`
+
+Header-only five-column sheet for a genuine consented collection.

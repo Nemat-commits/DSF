@@ -91,7 +91,21 @@ def describe(df: pd.DataFrame) -> dict:
         "end": dates.max().date().isoformat(),
         "checks_per_item_per_day": round(len(df) / max(len(items) * days, 1), 2),
         "items_per_day": round(len(df) / max(days, 1), 2),
+        "missing_checks": _missing_checks(df, items, slots),
+        "expected_rows": len(items) * int(days) * len(slots),
     }
+
+
+def _missing_checks(df: pd.DataFrame, items: list[str], slots: list[str]) -> list[str]:
+    """Checks that the grid says should exist but are absent from the file."""
+    have = set(zip(df["date"], df["item_code"], df["slot"]))
+    out: list[str] = []
+    for day in pd.date_range(df["date"].min(), df["date"].max(), freq="D"):
+        for item in items:
+            for slot in slots:
+                if (day, item, slot) not in have:
+                    out.append(f"{day.date()} {item} {slot}")
+    return out
 
 
 def validate(df: pd.DataFrame) -> list[str]:
@@ -102,6 +116,8 @@ def validate(df: pd.DataFrame) -> list[str]:
     would silently shorten the study.
     """
     problems: list[str] = []
+    df = df.copy()
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
     if df.empty:
         return ["The log has no usable rows (dates or counts could not be read)."]
 
@@ -149,14 +165,37 @@ def validate(df: pd.DataFrame) -> list[str]:
                 f"refill (first at {first['date'].date()} {first['slot']}). "
                 "Did you forget to write restocked?"
             )
-        zero_days = group[group["stock_count"] == 0]
-        if len(zero_days) > len(group) * 0.25:
-            problems.append(
-                f"{item}: stock is 0 in {len(zero_days)} of {len(group)} checks — "
-                "a shelf-stock model cannot learn much from an empty shelf."
-            )
-
     return problems
+
+
+def warnings(df: pd.DataFrame) -> list[str]:
+    """Things that are not errors but must be said out loud about the data.
+
+    A shelf that genuinely runs out is not a broken log — but a third of the
+    target values sitting at zero changes what the model can show, so it belongs
+    in the report rather than in a rejection.
+    """
+    frame = df.copy()
+    frame["date"] = pd.to_datetime(frame["date"], errors="coerce")
+    out: list[str] = []
+    for item, group in frame.groupby("item_code"):
+        zero = int((group["stock_count"] == 0).sum())
+        if zero > len(group) * 0.25:
+            out.append(
+                f"{item}: stock is 0 in {zero} of {len(group)} checks "
+                f"({zero / len(group):.0%}). The target is trivially zero that "
+                "often, so MAE flatters the model and R² drops; state this in the "
+                "report rather than treating it as an error."
+            )
+    spread = frame.groupby("item_code")["stock_count"].median()
+    if len(spread) > 1 and spread.max() > 0 and spread.min() / spread.max() < 0.4:
+        out.append(
+            "Median shelf levels differ by more than 2.5× between items: "
+            + ", ".join(f"{k}={int(v)}" for k, v in spread.items())
+            + ". That is good for the model, but the same low-stock threshold may "
+              "not suit every item — consider a per-item alert level."
+        )
+    return out
 
 
 def text_summary(df: pd.DataFrame) -> str:

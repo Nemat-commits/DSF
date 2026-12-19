@@ -1,11 +1,23 @@
 # Review: the supplied 14-day dataset (`Azan_General_Store_14Days.md`)
 
-**Verdict:** structurally usable, and richer than the current simulated log — but
-it has three data defects (two fixed here), one modelling caveat, and one
+**Verdict:** structurally usable and materially better than the previous
+synthetic log — three data defects (two fixed), one modelling caveat, and one
 provenance blocker that decides what it can be labelled as.
 
-The cleaned copy is `data/raw/scenario_supplied_14days.csv`. It is **not** wired
-into the pipeline yet; `data/raw/shop_log_14days.csv` is still the working log.
+**Status: adopted.** `data/raw/shop_log_14days.csv` is now this dataset, cleaned
+and anonymised by `python -m dsf.import_log /tmp/supplied_log.md --out
+data/raw/shop_log_14days.csv --shift-days 42`. Everything below was applied; the
+report, slides, figures and dashboard were regenerated from it.
+
+Decisions taken:
+
+| Question | Decision |
+|---|---|
+| Missing 2026-12-28 13:xx check | Left absent (no invention), counted as 165 rows, disclosed in the report |
+| Dates in the future | Shifted back 42 days → 2026-11-07 → 2026-11-20, a whole number of weeks so the weekday pattern stays aligned |
+| Brand / shop names | Replaced by `ITEM-A/B/C`; shop column dropped; a test asserts none survive |
+| Low-stock threshold | 20 → **4 units** (median stock 8, one evening's median sale 5) |
+| Model ranking | Reported as found: Decision Tree 2.43 MAE wins, Random Forest 3.02 loses |
 
 ---
 
@@ -129,16 +141,16 @@ What that means in practice:
   planning exercise, the honest fix is to collect the next 14 days for real and
   use *that* log — the schema and the kit are already in place.
 
-Dates in a scenario dataset should be moved into the past so the file never reads
-as a claim about the future (for example 2026-11-02 → 2026-11-15). That is a
-one-line shift and changes none of the numbers.
+Dates were therefore shifted into the past — 42 days, so 2026-12-19 (a Saturday)
+became 2026-11-07 (a Saturday). A 47-day shift was tried first and rejected: it is
+not a multiple of seven, so every Saturday became a Monday and the weekday feature
+in the model pointed at the wrong days.
 
 ---
 
 ## 6. Recommendation
 
-Use it as labelled scenario data — it demonstrates stockouts, refill cadence and
-a real model-vs-baseline gap far better than the current synthetic log — after:
-(1) the three inferred refills, (2) a decision on the missing 13:xx check on
-2026-12-28, (3) the brand/shop anonymisation already applied, (4) dates shifted
-into the past, and (5) the alert threshold set to 4 units.
+Adopted as labelled scenario data. It demonstrates stockouts, refill cadence and a
+33% model-vs-baseline gap, all of which the previous synthetic log did not. All
+five conditions are applied and the provenance label everywhere (README, report,
+slides, dashboard banner, figure captions) says *scenario log*, never *field log*.

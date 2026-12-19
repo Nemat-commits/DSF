@@ -19,29 +19,37 @@ MODEL_DIR = OUTPUT_DIR / "models"
 REPORT_DIR = OUTPUT_DIR / "reports"
 DASHBOARD_DIR = ROOT / "dashboard"
 
+# The working log the whole pipeline reads: the anonymised scenario dataset.
 RAW_LOG = RAW_DIR / "shop_log_14days.csv"
+# The alternative seeded simulation, written only when the generator is run
+# explicitly. It is kept for reproducibility and is never the working log.
+SIM_BASELINE = RAW_DIR / "simulated_baseline_14days.csv"
 MODELLING_SET = PROCESSED_DIR / "modelling_dataset.csv"
 PREDICTIONS = PROCESSED_DIR / "test_predictions.csv"
 METRICS = MODEL_DIR / "metrics.json"
 
 SEED = 20261124
-# Fictional setting only. This is a scenario label for the simulator, NOT a
-# claim that any shop in Abbottabad was visited or supplied data.
-SCENARIO_NAME = "Fictional neighbourhood shop in Abbottabad"
+# Provenance label only. The working log is a written 14-day scenario dataset,
+# anonymised here; it is NOT evidence that any shop was visited.
+SCENARIO_NAME = "Anonymised 14-day scenario dataset (written log, supplied)"
 
 # Flip to False only when data/raw/shop_log_14days.csv is replaced by a real,
 # consented log. It controls how the figures, report and deck label the data.
 DATA_IS_SIMULATED = True
-PROVENANCE_LABEL = "simulated log" if DATA_IS_SIMULATED else "consented field log"
+PROVENANCE_LABEL = ("anonymised scenario log" if DATA_IS_SIMULATED
+                    else "consented field log")
 ITEM_CATEGORIES = {
     "ITEM-A": "tea sachets (generic)",
     "ITEM-B": "biscuit packs (generic)",
     "ITEM-C": "instant noodle packs (generic)",
 }
-START_DATE = "2026-10-05"
+START_DATE = "2026-11-07"
 N_DAYS = 14
 TEST_DAYS = 4
-LOW_STOCK_THRESHOLD = 20
+# The working log is a shelf that genuinely runs out: median stock 8 units, one
+# evening's median sale 5. An alert below 4 units means "less than the next
+# evening's sales", which is the point at which a refill is actually urgent.
+LOW_STOCK_THRESHOLD = 4
 
 SLOTS = ("pre_morning", "post_morning", "pre_evening", "post_evening")
 SALE_PERIODS = {"pre_morning": 0.0, "post_morning": 0.85,

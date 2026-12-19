@@ -20,7 +20,7 @@ import argparse
 import numpy as np
 import pandas as pd
 
-from .config import (ITEM_PROFILES, N_DAYS, RAW_LOG, ROOT, SALE_PERIODS, SEED,
+from .config import (ITEM_PROFILES, N_DAYS, ROOT, SALE_PERIODS, SEED, SIM_BASELINE,
                      SLOTS, START_DATE, ensure_dirs)
 
 
@@ -90,8 +90,10 @@ def main() -> None:
     df = simulate_log(args.seed)
     validate_log(df)
     ensure_dirs()
-    df.to_csv(RAW_LOG, index=False)
-    print(f"Wrote {len(df)} simulated log rows to {RAW_LOG.relative_to(ROOT)}")
+    df.to_csv(SIM_BASELINE, index=False)
+    print(f"Wrote {len(df)} simulated log rows to {SIM_BASELINE.relative_to(ROOT)}")
+    print("This is the alternative seeded baseline; the working log "
+          "(data/raw/shop_log_14days.csv) is left untouched.")
     print(df.head(8).to_string(index=False))
 
 

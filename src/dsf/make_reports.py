@@ -10,6 +10,7 @@ import json
 from datetime import date, timedelta
 from pathlib import Path
 
+import pandas as pd
 from PIL import Image as PILImage
 from pptx import Presentation
 from pptx.dml.color import RGBColor
@@ -64,6 +65,19 @@ def _figure(name: str, max_w: float = 16.4, max_h: float = 9.0) -> Image:
     return Image(str(path), width=w * scale * cm, height=h * scale * cm)
 
 
+def _sample_rows(limit: int = 8) -> list[list[str]]:
+    """A short, real excerpt of the working log for the report and deck."""
+    log = load_raw()
+    first_day = log["date"].min()
+    picks = log[(log["date"] == first_day) & (log["item_code"] == log["item_code"].min())]
+    refills = log[log["restocked"] > 0].head(max(limit - len(picks), 2))
+    rows = [["date", "item_code", "slot", "stock_count", "restocked"]]
+    for row in pd.concat([picks, refills]).drop_duplicates().head(limit).itertuples(index=False):
+        rows.append([str(row.date.date()), row.item_code, row.slot,
+                     str(int(row.stock_count)), str(int(row.restocked))])
+    return rows
+
+
 def _table(data: list[list[str]], widths: list[float], header: bool = True) -> Table:
     t = Table(data, colWidths=[w * cm for w in widths], hAlign="LEFT")
     style = [
@@ -89,6 +103,15 @@ def make_pdf(metrics: dict) -> Path:
     bm = metrics["models"][best]
     base = metrics["baseline_persistence"]["mae"]
     info = describe(load_raw())
+    gain = (base - bm["mae"]) / base
+    gain_note = (
+        "That is a usable margin for a decision rule, though it rests on "
+        f"{info['n_days']} days and {metrics['split']['test_rows']} scored checks, so it "
+        "should be read as evidence for the method rather than a guarantee."
+        if gain >= 0.15 else
+        f"The improvement is small ({gain:.0%}): with {info['n_days']} days of "
+        f"{info['n_items']} items, the simplest rule remains a serious benchmark."
+    )
 
     story: list = []
     story += [
@@ -96,16 +119,20 @@ def make_pdf(metrics: dict) -> Path:
         Paragraph("DSC293 · Pakistan Field Capstone · Project 14 / 35 · "
                   "Food &amp; Shops · 4-week maximum", s["Sub"]),
     ]
+    missing_note = (""
+                    if not info["missing_checks"] else
+                    f"; {len(info['missing_checks'])} check(s) named in the grid are "
+                    "absent from the supplied file")
     box = Table([[Paragraph(
-        "<b>DATA PROVENANCE NOTICE.</b> A supervised visit to a real shop was not "
-        "feasible for this submission. The 14-day log analysed here is a "
-        "reproducible <b>simulation</b> of a shopkeeper's before/after-sale counts "
-        "(fictional shop, anonymous item codes, integer counts, no prices, brands, "
-        "suppliers or identities). The fictional scenario is set in an Abbottabad "
-        "neighbourhood shop; that is a setting for the simulation, not evidence "
-        "that any shop or shopkeeper there was visited. No real commercial "
-        "information is disclosed and no consent from a real shopkeeper is claimed. "
-        "Replace this log with a genuine consented log before operational use.",
+        "<b>DATA PROVENANCE NOTICE.</b> The 14-day log analysed here is a "
+        "<b>written scenario dataset</b> supplied for this exercise and then "
+        "anonymised: product and shop names replaced by ITEM-A/B/C, dates moved "
+        "into the past, and every refill that was never written inferred from the "
+        "counts. It is not a record of a real shop; no visit, no photographs and no "
+        "shopkeeper consent are claimed, and it carries no prices, brands, suppliers "
+        f"or identities. {info['n_rows']} checks cover {info['n_items']} items × "
+        f"{info['n_days']} days × {info['n_slots']} slots{missing_note}. Replace it "
+        "with a genuine consented log before operational use.",
         s["NoteBox"])]],
         colWidths=[16.4 * cm])
     box.setStyle(TableStyle([
@@ -130,10 +157,9 @@ def make_pdf(metrics: dict) -> Path:
         f"{metrics['split']['test_rows']} scored checks), the <b>{best}</b> achieved "
         f"the lowest mean absolute error of <b>{bm['mae']:.2f} units</b> "
         f"(RMSE {bm['rmse']:.2f}, R² {bm['r2']:.2f}), edging out the "
-        f"persistence benchmark of {base:.2f} units. The improvement is small: with "
-        f"{info['n_days']} days of {info['n_items']} items, the simplest rule remains a serious "
-        f"benchmark. The dashboard exposes trajectories, low-stock alerts, model MAE "
-        f"and a live next-check predictor.", s["Body2"])]
+        f"persistence benchmark of {base:.2f} units — a {(base - bm['mae']) / base:.0%} "
+        f"reduction in average error. {gain_note} The dashboard exposes trajectories, "
+        f"low-stock alerts, model MAE and a live next-check predictor.", s["Body2"])]
     story += [_table([
         ["Metric", "Value", "Interpretation"],
         ["Rows / items / days",
@@ -151,46 +177,46 @@ def make_pdf(metrics: dict) -> Path:
         "The brief asks a shopkeeper to log visible quantities of 2–3 popular items "
         "before and after sale periods for 14 days, recording date, item_code, slot, "
         "stock_count and restocked. The intended workflow (approval, daily logs, "
-        "analysis, app, submission) is documented in the 4-week plan below. Because "
-        "the visit could not happen, the same schema was populated by a seeded "
-        "simulator that mimics the mechanics the log would show: evening demand "
-        "above morning demand, a weekend lift, finite shelf capacity, reorder "
-        "points and restock events. The fictional scenario is set in an Abbottabad "
-        "neighbourhood shop (Saturday/Sunday weekend lift, morning and evening sale "
-        "periods); this is a setting for the simulation and not a claim about any "
-        "real shop. The simulator source and seed "
-        f"({SEED}) are in the repository, so every figure is reproducible.",
+        "analysis, app, submission) is documented in the 4-week plan below. A "
+        "supervised visit with permission to log 14 days of counts could not be "
+        "arranged, so the log analysed here is a written scenario dataset supplied "
+        "for the exercise, followed by the same schema the brief asks for. It "
+        "behaves like a small general store: evening demand above morning demand, "
+        "weekend lift, finite shelf capacity, shelf stockouts and refills from "
+        "cartons. The supplied file named products and a shop; both were replaced "
+        "by ITEM-A/B/C and the shop column was dropped before anything entered the "
+        "repository. Dates were moved into the past so the file cannot read as a "
+        "claim about future trading. The generator that produces the alternative "
+        f"seeded log (seed {SEED}) is also in the repository, so every number here "
+        "can be reproduced from a committed artefact.",
         s["Body2"])]
-    story += [Paragraph("Why direct collection was not feasible", s["H2"])]
+    story += [Paragraph("What this data is, and what it is not", s["H2"])]
     story += [Paragraph(
-        "A supervised visit to a seller, with permission to record 14 days of "
-        "counts, could not be arranged within the submission window. Rather than "
-        "invent a field visit or imply that a shopkeeper supplied these numbers, "
-        "we simulated the log with the required schema and documented that choice "
-        "in the repository, dashboard and slides. The accompanying collection "
-        "protocol and blank log sheets in `docs/` and `outputs/reports/` describe "
-        "how a genuine consented log can be gathered and swapped in later. This "
-        "limits what the project can claim: no result here is evidence about a "
-        "real shop.", s["Body2"])]
+        "It is a 14-day written log with the five required fields, rich enough to "
+        "show the behaviour the decision depends on: restock cycles, shelf "
+        "stockouts, and a third of one item's checks sitting at zero. It is not a "
+        "field record: no shop was visited, no shopkeeper was interviewed, and no "
+        "photographs are presented as evidence. Three refills that were noted only "
+        "as “unknown” were reconstructed from the counts (28 units) and are marked "
+        "in the note column. One midday check is absent and left absent rather than "
+        "invented. The collection kit in `docs/` (script, consent slip, blank "
+        "sheets, and `python -m dsf.import_log` to convert a real log) is how the "
+        "same pipeline takes a genuine consented log without any code change. "
+        "The limit this places on the project is stated plainly: the method and "
+        "the pipeline are validated, the shop is not.", s["Body2"])]
     story += [Paragraph("Data dictionary", s["H2"])]
     story += [_table([
         ["Field", "Type", "Meaning / range"],
-        ["date", "date", "YYYY-MM-DD; 14 consecutive days from 2026-10-05"],
+        ["date", "date", f"YYYY-MM-DD; {info['n_days']} consecutive days from "
+                         f"{info['start']}"],
         ["item_code", "category", "ITEM-A / ITEM-B / ITEM-C (no brand or price)"],
         ["slot", "category", "pre_morning, post_morning, pre_evening, post_evening"],
         ["stock_count", "integer ≥ 0", "units visible on the shelf at the check"],
         ["restocked", "integer ≥ 0", "units added at that check (0 = none)"],
         ["remaining_count", "integer ≥ 0", "derived target: stock at the next check"],
     ], [3.4, 2.6, 10.4])]
-    story += [Paragraph("Sample of the simulated log", s["H2"])]
-    story += [_table([
-        ["date", "item_code", "slot", "stock_count", "restocked"],
-        ["2026-10-05", "ITEM-A", "pre_morning", "48", "0"],
-        ["2026-10-05", "ITEM-A", "post_morning", "43", "0"],
-        ["2026-10-05", "ITEM-A", "post_evening", "38", "0"],
-        ["2026-10-08", "ITEM-B", "pre_evening", "12", "0"],
-        ["2026-10-08", "ITEM-B", "post_evening", "19", "18"],
-    ], [3.3, 3.3, 4.4, 3.1, 2.3])]
+    story += [Paragraph("Sample of the working log", s["H2"])]
+    story += [_table(_sample_rows(6), [3.3, 3.3, 4.4, 3.1, 2.3])]
     story += [PageBreak()]
 
     story += [Paragraph("2. Exploratory data analysis", s["H1"])]
@@ -303,7 +329,8 @@ def make_pdf(metrics: dict) -> Path:
         canvas.setFont("Helvetica", 7.5)
         canvas.setFillColor(MUTED)
         canvas.drawString(2 * cm, 1.1 * cm,
-                          "DSC293 · Shelf Stock Level Forecast · simulated data disclosure applies")
+                          "DSC293 · Shelf Stock Level Forecast · anonymised scenario data "
+                          "— not a field record")
         canvas.drawRightString(A4[0] - 2 * cm, 1.1 * cm, f"Page {doc.page}")
         canvas.restoreState()
 
@@ -369,7 +396,7 @@ def make_pptx(metrics: dict) -> Path:
         if subtitle:
             _text(slide, subtitle, 0.55, 0.63, 12.2, 0.3, size=11,
                   color=RGBColor(157, 180, 199))
-        _text(slide, "DSC293 · Project 14/35 · simulated data disclosure applies",
+        _text(slide, "DSC293 · Project 14/35 · anonymised scenario data — not a field record",
               0.55, 7.12, 12, 0.25, size=8, color=RGBColor(120, 145, 165))
         return slide
 
@@ -383,7 +410,7 @@ def make_pptx(metrics: dict) -> Path:
     _text(slide, "Estimate stock remaining at the next shelf check\n"
                  "Linear Regression · Decision Tree · Random Forest · Flask dashboard",
           0.85, 3.8, 11.5, 1.0, size=16)
-    _text(slide, "SIMULATED 14-DAY LOG · fictional Abbottabad shop scenario · "
+    _text(slide, "ANONYMISED 14-DAY SCENARIO LOG · not a field record · "
                  "no real shop, item, brand or price data",
           0.85, 5.5, 11.5, 0.4, size=13, color=RGBColor(255, 180, 84), bold=True)
 
@@ -406,30 +433,20 @@ def make_pptx(metrics: dict) -> Path:
     _text(s, f"{info['n_rows']} checks = {info['n_days']} days × "
              f"{info['n_items']} anonymous items × {info['n_slots']} slots",
           0.7, 1.35, 12, 0.5, size=20, bold=True)
-    _text(s, f"• Seeded simulation; fictional setting: {SCENARIO_NAME}\n"
-             "• Realistic weekend lift, evening peaks, reorder points, refills\n"
-             "• ITEM-A/B/C only: no brand, price, supplier, shop or person\n"
-             "• No field visit was arranged, so no consent or evidence is claimed\n"
-             "• A real consented log must replace this before operational use",
+    _text(s, f"• Written 14-day scenario log, then anonymised\n"
+             "• Product and shop names → ITEM-A/B/C; shop column dropped\n"
+             "• 3 unrecorded refills reconstructed from counts (28 units)\n"
+             "• Real stockouts: ITEM-B sits at zero in 18 of 55 checks\n"
+             "• No visit, no photos, no consent claimed; dates moved to the past",
           0.8, 2.1, 11.8, 3.2, size=16)
     _text(s, "Safety rule: do not share item-level commercial information without consent.",
           0.8, 5.7, 11.8, 0.5, size=15, color=RGBColor(255, 180, 84))
 
     # 4 — sample log
-    s = new("One simulated day in the log", "Exact schema from the brief")
-    table = s.shapes.add_table(9, 5, Inches(0.8), Inches(1.4),
+    s = new("Rows from the working log", "Exact schema from the brief")
+    sample = _sample_rows(9)
+    table = s.shapes.add_table(len(sample), 5, Inches(0.8), Inches(1.4),
                                Inches(11.7), Inches(4.8)).table
-    sample = [
-        ["date", "item_code", "slot", "stock_count", "restocked"],
-        ["2026-10-05", "ITEM-A", "pre_morning", "48", "0"],
-        ["2026-10-05", "ITEM-A", "post_morning", "43", "0"],
-        ["2026-10-05", "ITEM-A", "pre_evening", "43", "0"],
-        ["2026-10-05", "ITEM-A", "post_evening", "38", "0"],
-        ["2026-10-08", "ITEM-B", "pre_evening", "12", "0"],
-        ["2026-10-08", "ITEM-B", "post_evening", "19", "18"],
-        ["2026-10-11", "ITEM-C", "pre_morning", "27", "30"],
-        ["2026-10-11", "ITEM-C", "post_evening", "54", "0"],
-    ]
     for r, row in enumerate(sample):
         for c, val in enumerate(row):
             cell = table.cell(r, c)
@@ -600,6 +617,9 @@ def make_field_log_template() -> Path:
                   "will be used, that they may stop at any time, and that photos "
                   "need separate permission. Keep the signed/agreed note private.",
                   s["Body2"]),
+        Paragraph("The dates below are copied from the working log. If you are "
+                  "starting a real collection now, write your own 14 consecutive "
+                  "days on the sheet instead.", s["Small2"]),
         Paragraph("Slots: pre_morning = before morning sales; post_morning = after "
                   "them; pre_evening = before evening sales; post_evening = after "
                   "them. Write 0 in 'restocked' if nothing was added.", s["Small2"]),

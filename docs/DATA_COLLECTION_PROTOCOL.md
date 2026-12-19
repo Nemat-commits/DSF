@@ -9,10 +9,11 @@ real log once you have consent.
 (English, Roman Urdu and Urdu), the counting rules and the photo rules;
 `outputs/reports/field_visit_kit.pdf` is the printable version with a permission
 slip, and `outputs/reports/field_log_blank_template.pdf` holds the blank log
-sheets. Check any finished log with
-`PYTHONPATH=src .venv/bin/python -m dsf.validate_log path/to/log.csv` before it
-replaces the simulated CSV, then set `DATA_IS_SIMULATED = False` in
-`src/dsf/config.py`.
+sheets. Convert it and check it with
+`PYTHONPATH=src .venv/bin/python -m dsf.import_log path/to/log.csv --out
+data/raw/shop_log_14days.csv` (it maps your column names, renames slots, replaces
+product names with codes and reports anything inconsistent), then set
+`DATA_IS_SIMULATED = False` in `src/dsf/config.py` and run `bash run_all.sh`.
 
 ## 1. Ask first — plain-language consent note
 
