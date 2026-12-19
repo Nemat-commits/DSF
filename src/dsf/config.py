@@ -47,17 +47,30 @@ DATA_IS_SIMULATED = False
 PROVENANCE_LABEL = ("seeded simulation baseline" if DATA_IS_SIMULATED
                     else "pseudonymised store log")
 
-# Cover fields for the printed brief (GROUP / REG # / MEMBERS). Leave blank to
-# print fill-in lines, or set them and re-run `dsf.make_reports` to have the PDF
-# and the deck carry your group's details.
-GROUP_REG = ""
-GROUP_MEMBERS = ""
+# Cover fields for the printed brief (GROUP / REG # / MEMBERS). Comma-separated
+# lists, in the same order: the i-th registration number belongs to the i-th
+# member. Re-run `dsf.make_reports` after changing them to update the PDF, the
+# deck and the dashboard footer.
+GROUP_REG = "FA23-BSE-088, FA23-BSE-105, FA23-BSE-081"
+GROUP_MEMBERS = "Nemat Ullah, Saud Akbar Khan, Muhammad Waleed"
 
 
 def group_line() -> str:
-    """One-line group identity for the report, deck and dashboard footer."""
-    reg = GROUP_REG.strip() or "__________"
-    members = GROUP_MEMBERS.strip() or "____________________"
+    """One-line group identity for the report, deck and dashboard footer.
+
+    Pairs names with registration numbers when the two lists line up, and falls
+    back to a plain line (or fill-in placeholders) when they do not, so a
+    half-edited cover can never print a wrong pairing.
+    """
+    regs = [part.strip() for part in GROUP_REG.replace(";", ",").split(",")
+            if part.strip()]
+    names = [part.strip() for part in GROUP_MEMBERS.replace(";", ",").split(",")
+             if part.strip()]
+    if names and len(names) == len(regs):
+        people = " · ".join(f"{name} ({reg})" for name, reg in zip(names, regs))
+        return f"Group: {people}"
+    reg = " / ".join(regs) or "__________"
+    members = ", ".join(names) or "____________________"
     return f"Group REG #: {reg}   ·   Members: {members}"
 
 

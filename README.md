@@ -101,7 +101,7 @@ PYTHONPATH=src .venv/bin/python -m dsf.import_log my_log.md \
 
 `python -m dsf.generate_data` still writes the alternative seeded simulation to
 `data/raw/simulated_baseline_14days.csv`; it never overwrites the working log.
-Tests: `.venv/bin/python -m pytest -q` — 12 passing (the test configuration adds `src`
+Tests: `.venv/bin/python -m pytest -q` — 13 passing (the test configuration adds `src`
 to the path).
 
 **For marking or a demo, open `docs/SUBMISSION_CHECKLIST.md`** — it maps every brief

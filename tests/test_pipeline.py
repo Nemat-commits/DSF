@@ -75,6 +75,26 @@ def test_saved_artifacts_exist():
     assert len(list(FIGURE_DIR.glob("*.png"))) >= 6
 
 
+def test_group_cover_line_pairs_members_with_reg_numbers(monkeypatch):
+    """The printed brief wants REG # and members; pair them, never mis-pair them."""
+    from dsf import config
+
+    monkeypatch.setattr(config, "GROUP_REG", "R-1, R-2")
+    monkeypatch.setattr(config, "GROUP_MEMBERS", "A, B")
+    assert config.group_line() == "Group: A (R-1) · B (R-2)"
+
+    # Unequal lists must not be zipped into a false pairing.
+    monkeypatch.setattr(config, "GROUP_REG", "R-1")
+    monkeypatch.setattr(config, "GROUP_MEMBERS", "A, B")
+    line = config.group_line()
+    assert line.startswith("Group REG #: R-1")
+    assert "A, B" in line
+
+    monkeypatch.setattr(config, "GROUP_REG", "")
+    monkeypatch.setattr(config, "GROUP_MEMBERS", "")
+    assert "____" in config.group_line()
+
+
 def test_scores_are_limited_to_measured_training_ranges():
     """The brief's optional fallback: no scoring outside the measured ranges."""
     metrics = json.loads(METRICS.read_text(encoding="utf-8"))

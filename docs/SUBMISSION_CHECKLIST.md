@@ -56,7 +56,7 @@ Read this first; it is the map for a teacher, a demo, or a viva.
 | **Persistence baseline** | MAE **2.58** · RMSE 3.94 · R² 0.68 |
 | Result | **No trained model beats the naive rule**; best of the three is 0.15 units worse |
 | Low-stock threshold | 6 units (9 of 129 logged checks; 4 of 33 held-out checks) |
-| Tests | 12 passing (`pytest -q`) |
+| Tests | 13 passing (`pytest -q`) |
 
 ## 3. Reproduce everything
 

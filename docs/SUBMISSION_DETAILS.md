@@ -9,9 +9,19 @@ report, the deck and the dashboard footer.
 Open `src/dsf/config.py` and fill in:
 
 ```python
-GROUP_REG = "2023-CS-123"                 # your registration number(s)
-GROUP_MEMBERS = "Ayesha Khan, Bilal Ahmed"  # names as the course expects them
+GROUP_REG = "FA23-BSE-088, FA23-BSE-105, FA23-BSE-081"
+GROUP_MEMBERS = "Nemat Ullah, Saud Akbar Khan, Muhammad Waleed"
 ```
+
+Both are comma-separated lists in the same order: the first registration number
+belongs to the first member, and so on. The title page, first slide and dashboard
+footer then print:
+
+> Group: Nemat Ullah (FA23-BSE-088) · Saud Akbar Khan (FA23-BSE-105) ·
+> Muhammad Waleed (FA23-BSE-081)
+
+If the two lists have different lengths, the line falls back to separate
+`REG #` and `Members` fields rather than guessing a pairing.
 
 Then rebuild the documents:
 
@@ -19,9 +29,10 @@ Then rebuild the documents:
 PYTHONPATH=src .venv/bin/python -m dsf.make_reports
 ```
 
-The PDF title page, the first slide and the dashboard footer now carry that line. Left
-blank, they print fill-in underscores so the report is never wrong, just incomplete —
-which is what you want if the group is finalised late.
+This group's details are already set. The PDF title page, the first slide and the
+dashboard footer carry that line. If you change the group later, edit the two lists and
+rerun `make_reports`; blank fields print fill-in underscores rather than an invented
+name.
 
 ## 2. Check the course fields
 
