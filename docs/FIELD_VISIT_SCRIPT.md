@@ -39,6 +39,34 @@ Assign `ITEM-A`, `ITEM-B`, `ITEM-C` in the order you choose. Write the mapping
 down **for yourself only** — it never goes into the repo, the report or the
 photos that are published.
 
+### Why three, and which three
+
+Three is what the brief asks for, and it is enough: 3 items × 4 checks × 14 days
+= 168 rows. Note what actually limits the model — **14 days, not 168 rows**. A
+day is the unit of real variation (weekend lift, payday, weather, a delivery
+cycle), and extra items give you more series with *the same 14 days*. So never
+buy a fourth product by dropping a daily check; drop the check and you lose the
+thing the model learns from.
+
+Pick the three so they differ, otherwise you have paid for one product three
+times:
+
+1. **One fast mover** — something that clears most of a facing in a day or two.
+2. **One medium mover** — visibly moves daily but slower.
+3. **One that will actually run low during the study.** This is the one people
+   forget. If all three stay comfortably full, the low-stock alert page has
+   nothing to show and the brief's alert feature looks broken. Choose a product
+   with a small facing or a slow refill so it genuinely dips.
+
+All three should be **counted in the same kind of unit** (packs, sachets,
+bottles), and all three must stay the same for all 14 days. Swapping or adding a
+product mid-study breaks the per-item history the model relies on: a product that
+appears on day 8 has no previous check to compare against, and the row is wasted.
+
+If the shopkeeper is relaxed about it, 4–5 products is a free improvement — more
+series, same 14 days. Two is the floor; a two-product, two-check log is thin but
+still runs.
+
 ### Pick the check times
 
 Four checks a day, at the same times each day (±30 minutes is fine):
