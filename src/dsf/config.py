@@ -1,8 +1,8 @@
 """Central configuration for the shelf stock forecasting project.
 
 All paths are resolved from the repository root so the scripts work from any
-working directory. The random seed makes the alternative simulated baseline
-reproducible; the working log is a real store log and is never generated.
+working directory. The working log is a real store log and is never generated;
+the seed makes model training reproducible.
 """
 
 from __future__ import annotations
@@ -24,9 +24,6 @@ DASHBOARD_DIR = ROOT / "dashboard"
 # import. The file spans a 14-day study window; the shop was shut on three of
 # those days, so 11 days actually carry counts.
 RAW_LOG = RAW_DIR / "shop_log_14days.csv"
-# The alternative seeded simulation, written only when the generator is run
-# explicitly. It is kept for reproducibility and is never the working log.
-SIM_BASELINE = RAW_DIR / "simulated_baseline_14days.csv"
 MODELLING_SET = PROCESSED_DIR / "modelling_dataset.csv"
 FEATURES_FULL = PROCESSED_DIR / "features_full.csv"
 PREDICTIONS = PROCESSED_DIR / "test_predictions.csv"
@@ -43,9 +40,7 @@ SEED = 20261124
 # ---------------------------------------------------------------------------
 DATASET_NAME = ("Real store log, 26 Nov – 9 Dec 2026 "
                 "(11 observed days of a 14-day window, pseudonymised)")
-DATA_IS_SIMULATED = False
-PROVENANCE_LABEL = ("seeded simulation baseline" if DATA_IS_SIMULATED
-                    else "pseudonymised store log")
+PROVENANCE_LABEL = "pseudonymised store log"
 
 # Cover fields for the printed brief (GROUP / REG # / MEMBERS). Comma-separated
 # lists, in the same order: the i-th registration number belongs to the i-th
@@ -114,31 +109,12 @@ TEST_DAYS = 4
 # On this shelf the evening check sells a median of 3 units, restocks start at a
 # median of 7 units left, and a median refill is 10 units. Six units is roughly
 # two evenings' trade — the point where the next check is worth bringing
-# forward. It flags 16 of 129 checks (12%), so the alert stays meaningful.
+# forward. It flags 9 of 129 logged checks (7%), so the alert stays meaningful.
 LOW_STOCK_THRESHOLD = 6
-
-# The alternative simulation keeps its own 14-day settings so it stays
-# reproducible and is never confused with the working log's dates.
-SIM_START_DATE = "2026-11-07"
-SIM_DAYS = 14
 
 SLOTS = ("pre_morning", "post_morning", "pre_evening", "post_evening")
 SALE_PERIODS = {"pre_morning": 0.0, "post_morning": 0.85,
                 "pre_evening": 0.0, "post_evening": 1.25}
-
-# Only anonymous codes and aggregate counts are stored: no brand, price,
-# supplier or shopkeeper identity is recorded (see safety note in README).
-ITEM_PROFILES = {
-    "ITEM-A": {"opening": 48, "base_sales": 5.0, "restock": 24,
-               "reorder_point": 14, "capacity": 72, "weekend_lift": 1.35,
-               "noise": 1.6},
-    "ITEM-B": {"opening": 30, "base_sales": 3.0, "restock": 18,
-               "reorder_point": 9, "capacity": 54, "weekend_lift": 1.15,
-               "noise": 1.1},
-    "ITEM-C": {"opening": 60, "base_sales": 7.0, "restock": 30,
-               "reorder_point": 18, "capacity": 90, "weekend_lift": 1.50,
-               "noise": 2.0},
-}
 
 NUMERIC_FEATURES = (
     "stock_count", "restocked", "day_index", "slot_index", "is_weekend",

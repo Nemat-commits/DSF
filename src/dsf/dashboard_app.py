@@ -13,7 +13,7 @@ import joblib
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_from_directory
 
-from .config import (DASHBOARD_DIR, DATA_IS_SIMULATED, FIGURE_DIR,
+from .config import (DASHBOARD_DIR, FIGURE_DIR,
                      LOW_STOCK_THRESHOLD, METRICS, MODEL_DIR, PROCESSED_DIR,
                      PROVENANCE_LABEL, RAW_LOG, group_line)
 from .dataset import describe
@@ -81,7 +81,6 @@ def create_app() -> Flask:
                                threshold=metrics["low_stock_threshold"],
                                summary=summary, provenance=PROVENANCE_LABEL,
                                median_refill=median_refill,
-                               simulated=DATA_IS_SIMULATED,
                                train_end=split["train_days"].split(" to ")[-1],
                                test_start=split["test_days"].split(" to ")[0],
                                test_days=split["test_days"],

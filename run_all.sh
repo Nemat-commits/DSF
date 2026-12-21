@@ -2,8 +2,7 @@
 # Reproduce data, models, figures, reports and tests (does not start the server).
 set -euo pipefail
 export PYTHONPATH=src
-# The working log is data/raw/shop_log_14days.csv. Check it, do not regenerate
-# it: `python -m dsf.generate_data` writes the alternative simulated baseline.
+# The working log is data/raw/shop_log_14days.csv. Check it; never regenerate it.
 .venv/bin/python -m dsf.validate_log
 .venv/bin/python -m dsf.features
 .venv/bin/python -m dsf.train

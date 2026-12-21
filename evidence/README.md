@@ -10,14 +10,10 @@ committed.
 
 | Evidence | Exact path | Status |
 |---|---|---|
-| **Handwritten notebook**, 8–15 pages, your own handwriting, scanned in order | `evidence/handwritten_notebook.pdf` | **you must add this**; a 12-page outline is in `docs/HANDWRITTEN_NOTEBOOK_GUIDE.md` |
+| **Handwritten notebook**, 8–15 pages, your own handwriting, scanned in order | `evidence/handwritten_notebook.pdf` | **you must add this**; contents are the nine prompts on handbook page 7 |
 | Scans/photos of the filled log sheets | `evidence/2026-11-26_log_page.jpg`, … or `evidence/log_sheets.pdf` | you must add this |
 | A short, anonymous collection note (who asked, when permission was given, which days were closed) — **no names** | `evidence/collection_note.md` | you must add this |
 | A dated shelf photo for a few checks (only if the shopkeeper allowed photos) | `evidence/2026-11-28_post_check_ITEM-B.jpg` | optional |
-
-The generated `outputs/reports/study_notes_facsimile.pdf` is a **study aid only**.
-It is not original handwriting and must not be submitted as the notebook. Rename or
-delete it if your course checks for generated notes.
 
 ## Already captured for you
 

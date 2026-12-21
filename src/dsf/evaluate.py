@@ -11,8 +11,8 @@ import pandas as pd
 from .config import FIGURE_DIR, LOW_STOCK_THRESHOLD, PROVENANCE_LABEL, ensure_dirs
 from .dataset import describe, sale_slots
 
-PALETTE = ["#e8833a", "#3a86b7", "#4f9d69", "#8e6bb7", "#b7563a", "#2f8f8f",
-           "#a8862b", "#5f6b7a"]
+PALETTE = ["#D98E2B", "#2A6F6B", "#7FA99B", "#B4543C", "#5B7C99", "#C9A227",
+           "#6B7C80", "#8E6BB7"]
 
 
 def _colors(df: pd.DataFrame) -> dict[str, str]:
@@ -43,14 +43,15 @@ def plot_eda(df: pd.DataFrame) -> None:
                 marker="o", markersize=3, linewidth=1.6, label="count at check")
         refills = part[part["restocked"] > 0]
         ax.scatter(refills["date"], refills["stock_count"], marker="^", s=55,
-                   color="#1b6b3a", zorder=5, label="restock recorded")
+                   color="#0E2430", zorder=5, label="restock recorded")
         ax.axhline(LOW_STOCK_THRESHOLD, linestyle="--", linewidth=1,
-                   color="#c0392b", alpha=0.8, label="low-stock alert level")
+                   color="#B4543C", alpha=0.8, label="low-stock alert level")
         ax.set_ylabel("units on shelf")
         ax.set_title(f"{item} — {info['n_days']}-day stock trajectory "
                      f"({PROVENANCE_LABEL})")
         ax.grid(alpha=0.25)
         ax.legend(fontsize=8, loc="upper left")
+    axes[-1].set_xlabel("check date")
     axes[-1].tick_params(axis="x", rotation=45)
     fig.suptitle("Shelf stock trajectories and restock events", fontsize=14,
                  fontweight="bold")
@@ -60,13 +61,16 @@ def plot_eda(df: pd.DataFrame) -> None:
     fig, ax = plt.subplots(figsize=(8, 4.5))
     # A row that follows a closed day covers several days of trade; mixing it in
     # would make "units sold per sale period" mean three different things.
-    sale_rows = df[(df["sales_since_prev"] > 0) & (df["days_since_prev"] <= 1)]
+    # Include zero-sale checks: the median then describes an ordinary check,
+    # not only the checks where something happened to sell.
+    sale_rows = df[df["days_since_prev"] <= 1]
     slots = sale_slots(df)
     ax.boxplot([sale_rows.loc[sale_rows["slot"] == slot, "sales_since_prev"]
                 for slot in slots],
                tick_labels=[s.replace("_", " ") for s in slots])
+    ax.set_xlabel("sale period")
     ax.set_ylabel("units sold between checks")
-    ax.set_title("Units sold per sale period (consecutive-day checks only)")
+    ax.set_title("Units sold per sale period (all consecutive-day checks)")
     ax.grid(axis="y", alpha=0.25)
     fig.tight_layout()
     _save(fig, "eda_sales_by_slot.png")
@@ -81,6 +85,7 @@ def plot_eda(df: pd.DataFrame) -> None:
         ax.text(i, n + 0.2, f"{int(n)} refills\n{int(total)} units", ha="center",
                 fontsize=9)
     ax.set_ylim(0, max(counts["count"]) + 3)
+    ax.set_xlabel("anonymous item code")
     ax.set_ylabel("number of restock events")
     ax.set_title(f"Restock events recorded during the {info['n_days']} days")
     ax.grid(axis="y", alpha=0.25)
@@ -151,14 +156,18 @@ def plot_results(df: pd.DataFrame, predictions: pd.DataFrame,
     """Model MAE, forecasts against actual counts and residual distribution."""
     names = list(metrics["models"])
     maes = [metrics["models"][n]["mae"] for n in names]
+    pretty = {"linear_regression": "Linear regression",
+              "decision_tree": "Decision tree", "random_forest": "Random forest"}
+    labels = [pretty.get(name, name.replace("_", " ")) for name in names]
     fig, ax = plt.subplots(figsize=(8, 4.2))
-    bars = ax.bar(names, maes, color=["#3a86b7", "#e8833a", "#4f9d69"][:len(names)])
+    bars = ax.bar(labels, maes, color=["#2A6F6B", "#D98E2B", "#7FA99B"][:len(names)])
     baseline = metrics["baseline_persistence"]["mae"]
-    ax.axhline(baseline, color="#7f8c8d", linestyle="--", linewidth=1.5,
+    ax.axhline(baseline, color="#6B7C80", linestyle="--", linewidth=1.5,
                label=f"persistence baseline MAE = {baseline:.2f}")
     for bar, value in zip(bars, maes):
         ax.text(bar.get_x() + bar.get_width() / 2, value + 0.05,
                 f"{value:.2f}", ha="center", fontweight="bold")
+    ax.set_xlabel("model")
     ax.set_ylabel("MAE on held-out days (units)")
     ax.set_title("Model comparison — lower is better")
     ax.legend(fontsize=9)
@@ -179,8 +188,9 @@ def plot_results(df: pd.DataFrame, predictions: pd.DataFrame,
                 label="actual next count")
         ax.plot(x, part[best], color=colors[item], marker="x", markersize=4,
                 label=f"{best} forecast")
-        ax.axhline(LOW_STOCK_THRESHOLD, color="#c0392b", linestyle=":",
+        ax.axhline(LOW_STOCK_THRESHOLD, color="#B4543C", linestyle=":",
                    linewidth=1, label="low-stock threshold")
+        ax.set_xlabel("held-out check (chronological)")
         ax.set_ylabel("units")
         ax.set_title(item)
         ax.grid(alpha=0.25)

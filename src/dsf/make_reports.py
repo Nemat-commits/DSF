@@ -1,42 +1,35 @@
-"""Build the PDF report, PowerPoint deck and generated study-notes sheet.
+"""Build the typed PDF report.
 
-Every number in the report is read from outputs/models/metrics.json, so the
-documents always agree with the trained models.
+The 15-slide deck lives in :mod:`dsf.deck`; every number in both documents is
+read from outputs/models/metrics.json so they always agree with the models.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import datetime
 from xml.sax.saxutils import escape
 from pathlib import Path
 
 import pandas as pd
 from PIL import Image as PILImage
-from pptx import Presentation
-from pptx.dml.color import RGBColor
-from pptx.enum.text import PP_ALIGN
-from pptx.util import Inches, Pt
 from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
-from reportlab.pdfbase import pdfmetrics
-from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import (Image, PageBreak, Paragraph, SimpleDocTemplate,
-                                Spacer, Table, TableStyle)
+from reportlab.platypus import (CondPageBreak, Image, PageBreak, Paragraph,
+                                SimpleDocTemplate, Spacer, Table, TableStyle)
 
 from .config import (COURSE_TITLE, FEATURES_FULL, FIGURE_DIR, INSTRUCTOR,
                      METRICS, MODEL_DIR, PREDICTIONS, PROJECT_AREA, PROJECT_ID,
                      REPORT_DIR, ROOT, SEMESTER, SUBMISSION_DATE, ensure_dirs,
                      group_line)
 from .dataset import describe, load_raw
+from .deck import make_pptx
 
 # Deterministic output: no build timestamp or random document id inside the PDF,
 # so re-running the pipeline leaves the working tree clean.
 rl_config.invariant = 1
-BUILD_STAMP = datetime(2026, 11, 24, 9, 0, 0)
 
 NAVY = colors.HexColor("#0e1b2a")
 TEAL = colors.HexColor("#148f83")
@@ -488,10 +481,10 @@ def make_pdf(metrics: dict) -> Path:
         "anonymous code, a slot, two counts and the observer's note; no shop, brand, "
         "price, supplier, customer, owner or photograph is stored, and the "
         "product-to-code mapping is not in the repository. The written permission "
-        "stays with the original file; the protocol and consent slip are in "
-        "<i>docs/DATA_COLLECTION_PROTOCOL.md</i> and "
-        "<i>outputs/reports/field_visit_kit.pdf</i>. If the shopkeeper asked for "
-        "withdrawal, the raw rows and every derived table would be deleted.",
+        "stays with the original file, outside the repository; the group adds an "
+        "anonymous collection note at <i>evidence/collection_note.md</i>. If the "
+        "shopkeeper asked for withdrawal, the raw rows and every derived table would "
+        "be deleted.",
         s["Body2"])]
 
     # ------------------------------------------------------- 5. cleaning section
@@ -549,9 +542,8 @@ def make_pdf(metrics: dict) -> Path:
         "<b>No joins.</b> The project uses one file, so no join was required. If a "
         "second file (for example a price band) were added, it would be joined on "
         "date and item code and the same chronological rule would apply.",
-        "<b>No synthetic rows.</b> The optional seeded simulation is kept in "
-        "<i>data/raw/simulated_baseline_14days.csv</i> as a separate baseline and is "
-        "never mixed into the real training or test data.",
+        "<b>No synthetic rows.</b> No generated row is mixed into the real training "
+        "or test data; the optional generator is not part of the working pipeline.",
     ]:
         story += [Paragraph("• " + text, s["Body2"])]
 
@@ -587,7 +579,7 @@ def make_pdf(metrics: dict) -> Path:
         "The exact commands are repeated in Appendix A.", s["Body2"])]
 
     # ------------------------------------------------------------------- 6. EDA
-    story += [Spacer(1, 3)]
+    story += [Spacer(1, 3), CondPageBreak(7.2 * cm)]
     story += [Paragraph("6. Exploratory analysis", s["H1"])]
     story += [Paragraph(
         "The EDA asks four questions that matter for the decision: what the shelf "
@@ -733,10 +725,10 @@ def make_pdf(metrics: dict) -> Path:
     story += [Paragraph("7.5 Synthetic data", s["H2"])]
     story += [Paragraph(
         "No synthetic observation is used in any reported training or test result. "
-        "The repository also contains a seeded simulation of 168 rows, kept only so "
-        "the optional synthetic experiment can be reproduced; it is written to a "
-        "separate file and never overwrites the working log. The reported models are "
-        "trained on the real, pseudonymised log and scored on its real future window.",
+        "The project has no synthetic generator and no augmented sample: every model "
+        "is trained on the real, pseudonymised log and scored on its real future "
+        "window. This keeps the evaluation a test of the collection, not of a "
+        "simulation.",
         s["Body2"])]
 
     # ------------------------------------------------------------- 8. evaluation
@@ -935,8 +927,8 @@ def make_pdf(metrics: dict) -> Path:
         ["Post 999 units", "HTTP 422 with the measured range; no extrapolation"],
     ], [6.2, 10.6])]
     story += [Paragraph(
-        "The demo script is in <i>docs/SUBMISSION_CHECKLIST.md</i>; it takes about "
-        "five minutes and ends with the honest sentence that persistence wins.",
+        "The three-step demo is on the deck's dashboard slide; it takes about five "
+        "minutes and ends with the honest sentence that persistence wins.",
         s["Small2"])]
 
     # ------------------------------------------------------- 10. results/recs
@@ -1147,776 +1139,12 @@ def make_pdf(metrics: dict) -> Path:
     return path
 
 
-# -------------------------------------------------------------------------- PPT
-def _normalise_zip(path: Path) -> None:
-    """Rewrite an Office file with fixed entry timestamps.
-
-    python-pptx stamps every zip entry with the current time, which would make a
-    rebuild look like a change. Rewriting the archive deterministically keeps
-    ``git status`` clean after ``bash run_all.sh``.
-    """
-    import zipfile
-
-    with zipfile.ZipFile(path) as src:
-        entries = [(info, src.read(info.filename)) for info in src.infolist()]
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
-        for info, data in entries:
-            fixed = zipfile.ZipInfo(info.filename, date_time=(2026, 11, 24, 9, 0, 0))
-            fixed.compress_type = zipfile.ZIP_DEFLATED
-            fixed.external_attr = 0o600 << 16
-            out.writestr(fixed, data)
-
-
-def _slide_bg(slide, color=RGBColor(14, 27, 42)):
-    fill = slide.background.fill
-    fill.solid()
-    fill.fore_color.rgb = color
-
-
-def _text(slide, text, x, y, w, h, size=18, bold=False,
-          color=RGBColor(232, 241, 248), align=PP_ALIGN.LEFT):
-    box = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
-    tf = box.text_frame
-    tf.word_wrap = True
-    for i, line in enumerate(str(text).split("\n")):
-        p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
-        p.text = line
-        p.alignment = align
-        p.space_after = Pt(5)
-        for run in p.runs:
-            run.font.size = Pt(size)
-            run.font.bold = bold
-            run.font.color.rgb = color
-    return box
-
-
-def _pic(slide, name, x, y, w):
-    path = FIGURE_DIR / name
-    with PILImage.open(path) as im:
-        ratio = im.height / im.width
-    slide.shapes.add_picture(str(path), Inches(x), Inches(y), width=Inches(w),
-                             height=Inches(w * ratio))
-
-
-def make_pptx(metrics: dict) -> Path:
-    """Build the 15-slide deck in the handbook's required order."""
-    ensure_dirs()
-    path = REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx"
-    prs = Presentation()
-    prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
-    prs.core_properties.title = "Shelf Stock Level Forecast — DSC293 Project 14/35"
-    prs.core_properties.author = "DSC293 capstone"
-    prs.core_properties.created = BUILD_STAMP
-    prs.core_properties.modified = BUILD_STAMP
-    prs.core_properties.last_modified_by = "DSC293 capstone"
-    blank = prs.slide_layouts[6]
-    best = metrics["best_model"]
-    bm = metrics["models"][best]
-    base = metrics["baseline_persistence"]["mae"]
-    info = describe(load_raw())
-    f = _facts(metrics)
-    split = metrics["split"]
-    threshold = int(metrics["low_stock_threshold"])
-    bc = metrics.get("baseline_comparison", {})
-    planned = info["n_items"] * info["span_days"] * info["n_slots"]
-    absent = planned - info["n_rows"]
-
-    def new(title: str, subtitle: str = ""):
-        slide = prs.slides.add_slide(blank)
-        _slide_bg(slide)
-        bar = slide.shapes.add_shape(1, Inches(0), Inches(0), Inches(13.333), Inches(1.0))
-        bar.fill.solid(); bar.fill.fore_color.rgb = RGBColor(19, 43, 66)
-        bar.line.fill.background()
-        _text(slide, title, 0.55, 0.16, 12.2, 0.5, size=24, bold=True)
-        if subtitle:
-            _text(slide, subtitle, 0.55, 0.63, 12.2, 0.3, size=11,
-                  color=RGBColor(157, 180, 199))
-        _text(slide, "DSC293 · Project 14/35 · real store log, pseudonymised · "
-                     "anonymous counts only",
-              0.55, 7.12, 12, 0.25, size=8, color=RGBColor(120, 145, 165))
-        return slide
-
-    # 1 — title and team
-    slide = prs.slides.add_slide(blank)
-    _slide_bg(slide)
-    _text(slide, "Shelf Stock Level Forecast", 0.8, 1.55, 11.8, 0.9,
-          size=40, bold=True)
-    _text(slide, "Estimating the stock remaining at the next shelf check",
-          0.85, 2.45, 11.6, 0.5, size=20, color=RGBColor(76, 194, 180))
-    _text(slide, "DSC293 — Data Science Fundamentals · Final Capstone · "
-                 "Project 14/35 · Food & Shops",
-          0.85, 3.05, 11.6, 0.4, size=15)
-    _text(slide, "Linear Regression · Decision Tree · Random Forest · "
-                 "persistence baseline · Flask dashboard",
-          0.85, 3.65, 11.6, 0.4, size=14, color=RGBColor(200, 216, 228))
-    _text(slide, f"Course: {COURSE_TITLE}\nInstructor: {INSTRUCTOR}\n"
-                 f"Semester: {SEMESTER} · Submitted {SUBMISSION_DATE}",
-          0.85, 4.35, 7.4, 1.2, size=12, color=RGBColor(157, 180, 199))
-    _text(slide, group_line(), 0.85, 6.1, 11.6, 0.4, size=13,
-          color=RGBColor(232, 241, 248))
-    _text(slide, f"REAL STORE LOG · 26 NOV – 9 DEC 2026 · {info['n_rows']} CHECKS · "
-                 "ANONYMISED TO ITEM-A/B/C",
-          0.85, 6.55, 11.6, 0.35, size=11, color=RGBColor(255, 180, 84), bold=True)
-
-    # 2 — problem statement
-    s2 = new("Problem statement", "A decision the shopkeeper cannot currently make")
-    _text(s2, "A small shop sees the shelf, not the sell-down between looks.",
-          0.7, 1.35, 11.9, 0.5, size=22, bold=True)
-    _text(s2,
-          "• Stock is refilled when someone notices it is low — usually after the rush.\n"
-          "• Too little stock loses a sale; too much ties up cash and shelf space.\n"
-          "• The honest question is one step ahead: how many units will be left at the\n"
-          "   next check?\n"
-          "• The shopkeeper already uses a rule: “next count = this count”.\n"
-          "   Any model has to beat that rule to be useful.",
-          0.85, 2.05, 11.8, 3.6, size=17)
-    _text(s2, "Decision question: what will the next shelf count be, and does it fall "
-              f"below the {threshold}-unit alert level?",
-          0.85, 5.75, 11.8, 0.7, size=15, color=RGBColor(255, 180, 84), bold=True)
-
-    # 3 — objective and scope
-    s3 = new("Objective and scope", "What is in, what is deliberately out")
-    _text(s3, "Objective", 0.7, 1.3, 5.6, 0.4, size=18, bold=True,
-          color=RGBColor(76, 194, 180))
-    _text(s3, "• Estimate the next check's shelf count (regression).\n"
-              "• Compare 3 ML models with a persistence baseline.\n"
-              "• Score all four on the same untouched future window.\n"
-              "• Put the result in a working dashboard with a low-stock alert.\n"
-              "• Report the result honestly, including a losing model.",
-          0.8, 1.8, 5.9, 3.8, size=14)
-    _text(s3, "Scope", 6.9, 1.3, 5.8, 0.4, size=18, bold=True,
-          color=RGBColor(76, 194, 180))
-    _text(s3, "• One shop, 3 anonymous items, 4 checks a day, 14-day window.\n"
-              "• 129 observed checks over 11 days; gaps declared, not filled.\n"
-              "• No prices, suppliers, customers or identities stored.\n"
-              "• No automatic ordering; a prompt for a human count.\n"
-              "• Prediction intervals and per-item thresholds are future work.",
-          7.0, 1.8, 5.8, 3.8, size=14)
-    _text(s3, "Deliverables: repository + working dashboard + comparison + PDF + "
-              "PPT + handwritten notebook.",
-          0.8, 6.45, 11.8, 0.4, size=12, color=RGBColor(157, 180, 199))
-
-    # 4 — dataset and sources
-    s4 = new("Dataset and sources", "Real observations, pseudonymised on import")
-    _text(s4, f"{info['n_rows']} checks = {info['n_days']} observed days × "
-              f"{info['n_items']} items × 4 slots · {info['start']} → {info['end']}",
-          0.7, 1.3, 12, 0.5, size=19, bold=True)
-    _text(s4, "• Source: a hand-kept shelf log in one neighbourhood general store.\n"
-              "• Fields: date, item_code, slot, stock_count, restocked (+ a note).\n"
-              f"• Planned grid {planned}; {absent} checks absent: 3 whole days "
-              "(shop shut 30 Nov & 1 Dec; visit missed 6 Dec) and 3 midday checks.\n"
-              "• Shop and product names → ITEM-A/B/C; shop/check-time columns dropped;\n"
-              "   the mapping is not stored in the repository.\n"
-              "• No price, brand, supplier, customer, photo or owner identity.",
-          0.8, 2.05, 11.8, 3.6, size=15)
-    _text(s4, "Data dictionary and collection notes: data/raw/README.md · "
-              "docs/DATA_REVIEW_store_log.md",
-          0.8, 6.4, 11.8, 0.35, size=11, color=RGBColor(157, 180, 199))
-
-    # 5 — data quality / cleaning
-    s5 = new("Data quality and cleaning", "What was checked, and what was changed")
-    rows = [["Check", "Result", "Action"],
-            ["Rows", f"{info['n_rows']} observed of {planned} planned",
-             "no row invented"],
-            ["Duplicate checks", f"{f['duplicates']}", "none to remove"],
-            ["Negative counts", f"{f['negative_counts']}", "none found"],
-            ["Zero counts", f"{f['zero_checks']} (ITEM-B, 28 Nov)", "kept: real stockout"],
-            ["Refills", "26 events, 293 units", "1 inferred (+6), 25 written"],
-            ["Closed/missed days", f"{len(info['gap_days'])} days", "declared, left empty"],
-            ["Midday checks", f"{len(info['missing_checks'])} rows", "declared, left empty"]]
-    table = s5.shapes.add_table(len(rows), 3, Inches(0.7), Inches(1.35),
-                                Inches(11.9), Inches(4.55)).table
-    for r, row in enumerate(rows):
-        for c, val in enumerate(row):
-            cell = table.cell(r, c)
-            cell.text = val
-            for para in cell.text_frame.paragraphs:
-                for run in para.runs:
-                    run.font.size = Pt(11.5)
-                    run.font.bold = r == 0
-                    run.font.color.rgb = (RGBColor(255, 255, 255) if r == 0
-                                          else RGBColor(232, 241, 248))
-    _text(s5, "Only derived number: the 3 Dec ITEM-B refill (+6), the minimum "
-              "consistent with 19 → 25; marked in the note.",
-          0.8, 6.1, 11.8, 0.5, size=12, color=RGBColor(255, 180, 84))
-
-    # 6 — main EDA charts
-    s6 = new("Main EDA charts", "Sell-down, refills and the shape of the shelf")
-    _pic(s6, "eda_stock_trajectories.png", 1.0, 1.15, 5.9)
-    _text(s6, f"• {f['refill_events']} refills put {f['units_in']} units on the shelves.\n"
-              f"• Median refill {f['median_refill']:.0f} units; median shelf count "
-              f"{f['median_stock']:.0f}.\n"
-              f"• One true stockout: {f['zero_items']}, 28 Nov midday.\n"
-              "• Gaps are longer intervals, not zero-demand days.\n"
-              "• The sawtooth is sell-down then refill; it does not show whether\n"
-              "   the shopkeeper could have sold more with a fuller shelf.",
-          7.4, 1.5, 5.3, 3.9, size=13)
-
-    # 7 — patterns, anomalies, insights
-    s7 = new("Patterns, anomalies and insights", "What the charts support — and what "
-                                                  "they do not")
-    _pic(s7, "eda_sales_by_slot.png", 0.6, 1.2, 5.8)
-    _pic(s7, "eda_restocks.png", 6.7, 1.25, 5.9)
-    _text(s7, f"• Evening check sells a median of {f['evening_median']:.0f} units; "
-              f"midday {f['midday_median']:.0f}, pre-evening {f['pre_evening_median']:.0f}.\n"
-              "• Demand is concentrated after the sale periods, not at before-trade checks.\n"
-              f"• Shelf sizes differ: medians {f['item_median_low']}–{f['item_median_high']} "
-              "units, so one alert level is a compromise.\n"
-              "• The scatter of stock vs sales is broad: the current count does not "
-              "explain the next one on its own.\n"
-              "• The charts describe this shelf; they do not establish causation.",
-          0.8, 5.15, 11.8, 1.7, size=12)
-
-    # 8 — three models + baseline
-    s8 = new("Three models + baseline", "Same features, same split, same metric")
-    _text(s8, "Target: next observed stock for the same item\n"
-              "Features: stock, refill, slot/next slot, weekend, past sales, rolling mean,\n"
-              "interval length, checks since restock, causal demand/refill expectations\n"
-              f"Split: train to {split['train_days'].split(' to ')[-1]} "
-              f"({split['train_rows']} rows) → test {split['test_days']} "
-              f"({split['test_rows']} rows) · no shuffling",
-          0.7, 1.25, 11.9, 1.6, size=13, color=RGBColor(200, 216, 228))
-    rows = [["Model", "Key settings", "Why"],
-            ["Linear Regression", "ordinary least squares",
-             "simplest reference; is a weighted sum enough?"],
-            ["Decision Tree", "depth 5, leaf 4",
-             "thresholds and interactions; easy to explain"],
-            ["Random Forest", "300 trees, depth 8, leaf 2",
-             "lower variance; stronger non-linear benchmark"],
-            ["Persistence", "next = now",
-             "the rule the shopkeeper already uses"]]
-    table = s8.shapes.add_table(len(rows), 3, Inches(0.7), Inches(3.0),
-                                Inches(11.9), Inches(2.9)).table
-    for r, row in enumerate(rows):
-        for c, val in enumerate(row):
-            cell = table.cell(r, c)
-            cell.text = val
-            for para in cell.text_frame.paragraphs:
-                for run in para.runs:
-                    run.font.size = Pt(12)
-                    run.font.bold = r == 0
-                    run.font.color.rgb = (RGBColor(255, 255, 255) if r == 0
-                                          else RGBColor(232, 241, 248))
-    _text(s8, f"Metric: MAE in units (primary), RMSE and R² secondary. "
-              f"Seed {metrics.get('seed')}. Encoder fitted on training rows only.",
-          0.8, 6.25, 11.8, 0.4, size=12, color=RGBColor(157, 180, 199))
-
-    # 9 — comparison table and plot
-    s9 = new("Model comparison", "Chronological holdout · lower MAE is better")
-    _pic(s9, "model_mae.png", 0.7, 1.3, 6.3)
-    rows = [["Model", "MAE", "RMSE", "R²"]]
-    for name, m in metrics["models"].items():
-        rows.append([name.replace("_", " ") + (" ★" if name == best else ""),
-                     f"{m['mae']:.2f}", f"{m['rmse']:.2f}", f"{m['r2']:.2f}"])
-    rows.append(["persistence", f"{base:.2f}",
-                 f"{metrics['baseline_persistence']['rmse']:.2f}",
-                 f"{metrics['baseline_persistence']['r2']:.2f}"])
-    table = s9.shapes.add_table(len(rows), 4, Inches(7.35), Inches(1.45),
-                                Inches(5.2), Inches(2.7)).table
-    for r, row in enumerate(rows):
-        for c, val in enumerate(row):
-            cell = table.cell(r, c)
-            cell.text = val
-            for para in cell.text_frame.paragraphs:
-                for run in para.runs:
-                    run.font.size = Pt(12)
-                    run.font.bold = r == 0 or (r == 4 and c == 1)
-                    run.font.color.rgb = (RGBColor(255, 255, 255) if r == 0
-                                          else RGBColor(232, 241, 248))
-    _text(s9, "★ best of the three trained models.\n"
-              "The baseline row is the benchmark; it is lower.\n"
-              f"Forest train {metrics['models']['random_forest']['train_mae']:.2f} vs "
-              f"test {metrics['models']['random_forest']['mae']:.2f}: it fits noise.\n"
-              f"{split['test_rows']} scored checks — a few tenths is inside noise.",
-          7.45, 4.45, 5.1, 1.9, size=12, color=RGBColor(200, 216, 228))
-
-    # 10 — selected model and reasoning
-    s10 = new("Selected model and reasoning", "The honest answer is the simple rule")
-    _text(s10, f"Selected operational rule: persistence — “next check = this check”.\n"
-               f"Test MAE {base:.2f} units, the lowest on the untouched window.",
-          0.8, 1.35, 11.8, 0.9, size=19, bold=True)
-    if bc:
-        ci = (f"Paired bootstrap 95% interval for best-model minus persistence: "
-              f"[{bc['ci_low']:+.2f}, {bc['ci_high']:+.2f}] units. "
-              + ("It includes zero, so the data do not establish a reliable winner."
-                 if bc["ci_low"] <= 0 <= bc["ci_high"] else
-                 "It excludes zero, but still describes one small shop."))
-    else:
-        ci = "With 33 checks, a few tenths of a unit is inside sampling noise."
-    _text(s10, f"Best trained model: {best.replace('_', ' ')} — {bm['mae']:.2f} units "
-               f"MAE (R² {bm['r2']:.2f}).\n"
-               f"{ci}\n\n"
-               "Why keep it? It is a cross-check, and the model that would be promoted "
-               "if a longer log reversed the result.\n\n"
-               "Where it fails: refill and stockout transitions; a human count is "
-               "still the control.\n\n"
-               "Why not tune until it wins? That would fit 33 checks, not the shop.",
-          0.8, 2.45, 11.8, 3.9, size=15)
-
-    # 11 — dashboard screenshots / live demo
-    s11 = new("Working dashboard", "Flask app · live demo, not a static screenshot")
-    _pic(s11, "dashboard_home.png", 0.4, 1.15, 6.0)
-    _pic(s11, "dashboard_predict.png", 6.7, 1.15, 6.0)
-    _text(s11, "Live demo (5 min): switch model → move the threshold → read the MAE "
-               "table (persistence wins) → predict 5 units → try 999 and show the 422 "
-               "guard → point at the action text and the limitations panel.",
-          0.6, 6.55, 12.1, 0.55, size=11, color=RGBColor(200, 216, 228))
-
-    # 12 — recommendations / decision impact
-    s12 = new("Recommendations and decision impact", "What the shopkeeper should do")
-    rows = [["Trigger", "Action"],
-            ["No alert, count > 6", "keep the normal check schedule"],
-            ["Forecast < 6", "bring the next check forward; confirm with a count; "
-                             "refill before the next sale period"],
-            ["Unknown refill", "write 0 and note “refill unknown” — never guess"],
-            ["Closed/missed day", "leave the row absent and note the reason"],
-            ["After 4–6 weeks", "re-run the same comparison before changing the rule"]]
-    table = s12.shapes.add_table(len(rows), 2, Inches(0.7), Inches(1.3),
-                                 Inches(11.9), Inches(3.1)).table
-    for r, row in enumerate(rows):
-        for c, val in enumerate(row):
-            cell = table.cell(r, c)
-            cell.text = val
-            for para in cell.text_frame.paragraphs:
-                for run in para.runs:
-                    run.font.size = Pt(12.5)
-                    run.font.bold = r == 0
-                    run.font.color.rgb = (RGBColor(255, 255, 255) if r == 0
-                                          else RGBColor(232, 241, 248))
-    _text(s12, f"Impact is bounded: a typical miss near {base:.1f} units on a median "
-               f"shelf of {f['median_stock']:.0f} is a prompt to look, not a quantity "
-               "to order. No automatic purchasing.\n"
-               "The alert is a policy choice; prices and margins would be needed to "
-               "weigh a lost sale against holding cost.",
-          0.8, 4.75, 11.8, 1.6, size=13, color=RGBColor(200, 216, 228))
-
-    # 13 — limitations / ethics
-    s13 = new("Limitations and ethics", "What this evidence cannot support")
-    _text(s13, f"• One shop, {info['n_days']} observed days, {info['n_items']} items, "
-               f"{split['test_rows']} scored checks.\n"
-               f"• {len(info['gap_days'])} closed/missed days and "
-               f"{len(info['missing_checks'])} absent midday checks.\n"
-               "• Convenience sample; observer error and back-store stock unmeasured.\n"
-               "• One true stockout: alert precision cannot be estimated.\n"
-               "• No prices, margins or supplier lead times.\n"
-               "• Point forecasts only; the bootstrap covers sampling noise, not a new day.\n"
-               "• Different shop/season/product mix needs a new collection and comparison.\n\n"
-               "Ethics: consented anonymous counts; no shop/brand/price/person stored;\n"
-               "raw log and consent slip private; no automated ordering; losing model "
-               "reported.",
-          0.8, 1.35, 11.8, 4.9, size=13.5)
-
-    # 14 — conclusion
-    s14 = new("Conclusion", "A defensible workflow, an uncomfortable result")
-    _text(s14, "• The workflow works end-to-end: collection → cleaning → features →\n"
-               "   3 models + baseline → chronological evaluation → dashboard → report.\n"
-               f"• Best trained model: {best.replace('_', ' ')} at {bm['mae']:.2f} units MAE.\n"
-               f"• Persistence baseline: {base:.2f} units — it wins on this holdout.\n"
-               "• The result is reported as found; the simple rule is the operational\n"
-               "   recommendation, with the models as a cross-check.\n"
-               "• The main limitation is the sample, not the code; a longer log is the\n"
-               "   next step, with per-item thresholds and alert outcomes recorded.\n\n"
-               "Lesson: honest evaluation beats an impressive-looking score.",
-          0.8, 1.35, 11.8, 4.9, size=16)
-
-    # 15 — Q&A
-    s15 = new("Q&A", "Questions to expect — short answers")
-    _text(s15, "Q: Why not shuffle the split?\n"
-               "A: Time order carries the signal; shuffling leaks future rows into training.\n\n"
-               "Q: Why MAE, not accuracy or R²?\n"
-               "A: The target is a count; MAE is the average miss in saleable units.\n\n"
-               "Q: Why does the baseline win?\n"
-               "A: Most of the next count is the current count; 93 rows do not justify a "
-               "more complex correction.\n\n"
-               "Q: Is six units the right threshold?\n"
-               "A: It is a documented policy choice, not a learned optimum.\n\n"
-               "Q: What would you do with more data?\n"
-               "A: Four to six weeks, per-item thresholds, and a true/false outcome for "
-               "every alert acted on.\n\n"
-               "Repository: DSC293-14-ShelfStockForecast · run: bash run_all.sh",
-          0.8, 1.3, 11.8, 5.3, size=13)
-
-    prs.save(str(path))
-    _normalise_zip(Path(path))
-    print(f"Wrote {path.relative_to(ROOT)}")
-    return path
-
-
-# ------------------------------------------------------------- handwritten notes
-def make_handwritten_notes(metrics: dict) -> Path:
-    """A generated study-notes facsimile, clearly labelled as not the notebook.
-
-    This is not a forged field notebook: the heading says it is a generated
-    study-notes facsimile, and the content says that the analysed log is a real
-    store log, anonymised before use.
-    """
-    ensure_dirs()
-    path = REPORT_DIR / "study_notes_facsimile.pdf"
-    font_path = ROOT / "assets" / "fonts" / "Caveat.ttf"
-    pdfmetrics.registerFont(TTFont("Caveat", str(font_path)))
-    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.8 * cm,
-                            rightMargin=1.8 * cm, topMargin=1.5 * cm,
-                            bottomMargin=1.5 * cm,
-                            title="Study notes (generated facsimile — not the handwritten notebook)")
-    big = ParagraphStyle("HWTitle", fontName="Caveat", fontSize=26, leading=30,
-                         textColor=NAVY)
-    hand = ParagraphStyle("HW", fontName="Caveat", fontSize=19, leading=29,
-                          textColor=colors.HexColor("#1b3a5c"))
-    small = ParagraphStyle("HWSmall", fontName="Helvetica", fontSize=8,
-                           textColor=MUTED, leading=11)
-    info = describe(load_raw())
-    log = load_raw()
-    f = _facts(metrics)
-    best = metrics["best_model"]
-    bm = metrics["models"][best]
-    base = metrics["baseline_persistence"]["mae"]
-    split = metrics["split"]
-    beats_baseline = bm["mae"] < base
-    refills = int((log["restocked"] > 0).sum())
-    units_in = int(log["restocked"].sum())
-    gaps = ", ".join(info["gap_days"]) if info["gap_days"] else "none"
-
-    story = [
-        Paragraph("Shelf stock forecast – study notes", big),
-        Paragraph("Handwritten-style facsimile generated for this submission. "
-                  "Not original field notes; the analysed log is a real store log, "
-                  "pseudonymised before use.", small),
-        Spacer(1, 14),
-    ]
-
-    def page_lines(title: str, lines: list[str]) -> None:
-        story.append(Paragraph(title, big))
-        story.extend(Paragraph(("• " + ln) if ln and not ln.endswith(":") else ln, hand)
-                     for ln in lines)
-
-    page_lines("1. The question and the plan", [
-        "Decision: how many units will be left when we check again?",
-        "Plan: 2–3 items, count before + after morning and evening sales,",
-        "  4 checks a day for 14 days. 3 items x 4 x 14 = 168 rows if nothing slips.",
-        f"What we actually have: {info['n_rows']} rows, {info['n_items']} items, "
-        f"{info['n_days']} observed days.",
-        f"  Window was 14 days but 3 had no visit ({gaps}) — left missing, not invented.",
-        f"  Also {len(info['missing_checks'])} midday checks missing on 4 Dec.",
-        "Fields written down: date, item_code, slot, stock_count, restocked (+ notes).",
-        "",
-        "Where the numbers come from:",
-        "a real log kept in one general store, 26 Nov – 9 Dec 2026,",
-        "  then anonymised on import: product + shop names -> ITEM-A/B/C,",
-        "  shop column dropped, mapping kept out of the repo.",
-        "So: the counts are real, the identity is not published. Say both plainly.",
-        "",
-        "Counting rules that make the numbers mean anything:",
-        "display shelf only (never the back store), same unit every time,",
-        "write 0 not blank, and never fill a missed check from memory.",
-    ])
-    story.append(PageBreak())
-
-    page_lines("2. What the log shows", [
-        f"Refills: {refills} restock events, {units_in} units put on the shelf.",
-        f"Stockouts: {f['zero_checks']} check(s) at zero — {f['zero_items']} only.",
-        "  One real stockout is not enough to measure the alert's accuracy.",
-        f"Evening check sells a median of {f['evening_median']:.0f} units; midday "
-        f"{f['midday_median']:.0f}; pre-evening {f['pre_evening_median']:.0f}; "
-        f"pre-morning {f['pre_morning_median']:.0f}.",
-        "Sawtooth shape = sell down, refill, sell down: what a shelf really does.",
-        "A refill made by someone else (12x03, ITEM-B) was rebuilt from the counts",
-        "  (+6, minimum consistent) and marked 'refill inferred' in the note.",
-        "",
-        "ML setup:",
-        "target = the SAME item's stock_count at the NEXT check.",
-        "features = count now, slot, next slot, weekend, past sales, refills,",
-        "  checks since restock, interval length (so a closed day is not one big sale).",
-        f"split = training through {split['train_days'].split(' to ')[-1]} "
-        f"({split['train_rows']} rows),",
-        f"  test {split['test_days']} ({split['test_rows']} rows). NO shuffling.",
-        "  random split leaks the future into training — instant 0.9 R2, meaningless.",
-        "3 models: Linear Regression, Decision Tree, Random Forest.",
-        "baseline: persistence ('next = now'). If a model cannot beat this, it is",
-        "  not earning its place — that comparison is the whole point.",
-        "metric: MAE in units, because the shopkeeper thinks in units, not R2.",
-    ])
-    story.append(PageBreak())
-
-    page_lines("3. Results, limits, next steps", [
-        f"MAE: linear {metrics['models']['linear_regression']['mae']:.2f}, "
-        f"tree {metrics['models']['decision_tree']['mae']:.2f}, "
-        f"forest {metrics['models']['random_forest']['mae']:.2f}.",
-        f"Persistence baseline {base:.2f}.",
-        (f"Best model {best} beats the baseline by {(base - bm['mae']) / base:.0%}."
-         if beats_baseline else
-         f"Best of the three is {best}, but it still loses to persistence by "
-         f"{bm['mae'] - base:.2f} units."),
-        "So the honest answer: on 11 days the naive rule is hard to beat.",
-        f"Forest train {metrics['models']['random_forest']['train_mae']:.2f} vs test "
-        f"{metrics['models']['random_forest']['mae']:.2f} -> it memorised the noise.",
-        "",
-        "Limits (say these before the teacher does):",
-        "  one shop, 11 observed days, 3 items — not a general forecasting result.",
-        "  3 days closed/missed + 1 midday slot missing: intervals are longer there.",
-        "  threshold is a policy choice (6 units ≈ two evenings' trade).",
-        "  only one stockout, so alert precision cannot be estimated.",
-        "",
-        "Questions to expect, and short answers:",
-        "  Why not shuffle? -> time order carries the signal; shuffling cheats.",
-        "  Why MAE not accuracy? -> it is regression; accuracy needs classes.",
-        "  Why is R2 okay but MAE worse than baseline? -> the models smooth,",
-        "    and smoothing loses when the next count is usually today's count.",
-        "  Does it beat guessing today's count? -> ",
-        (f"    yes, {base:.2f} -> {bm['mae']:.2f} units."
-         if beats_baseline else
-         f"    no, {base:.2f} vs {bm['mae']:.2f} units. Report that."),
-        "",
-        "If another shop log arrives: drop the CSV in, run dsf.import_log,",
-        "check GAP_DAYS in config, then run run_all.sh — report, slides and",
-        "dashboard rebuild themselves.",
-    ])
-    doc.build(story)
-    print(f"Wrote {path.relative_to(ROOT)}")
-    return path
-
-
-def make_field_log_template() -> Path:
-    """Printable BLANK sheets for a real, consented collection."""
-    ensure_dirs()
-    info = describe(load_raw())
-    path = REPORT_DIR / "field_log_blank_template.pdf"
-    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.6 * cm,
-                            rightMargin=1.6 * cm, topMargin=1.5 * cm,
-                            bottomMargin=1.5 * cm,
-                            title=f"Blank {info['n_days']}-day field log sheet")
-    s = _style_sheet()
-    days = sorted(pd.to_datetime(load_raw()["date"]).dt.date.unique())
-
-    story: list = [
-        Paragraph(f"Blank field log sheet — {info['n_days']} observed days",
-                  s["TitleBig"]),
-        Paragraph("For a genuine, consented collection only. Fill one row per "
-                  f"check; use {', '.join(info['items'])} — never real shop, "
-                  "brand, price or person details.", s["Sub"]),
-        Paragraph("Consent reminder", s["H2"]),
-        Paragraph("Ask the shopkeeper first; explain that only anonymous counts "
-                  "will be used, that they may stop at any time, and that photos "
-                  "need separate permission. Keep the signed/agreed note private.",
-                  s["Body2"]),
-        Paragraph("The dates below are the days that actually carry counts in the "
-                  "working log; the shop was shut or the visit was missed on the "
-                  "days in between, and a blank day is an honest entry. If you are "
-                  "starting a collection now, write your own dates instead.",
-                  s["Small2"]),
-        Paragraph("Slots: pre_morning = before morning sales; post_morning = after "
-                  "them; pre_evening = before evening sales; post_evening = after "
-                  "them. Write 0 in 'restocked' if nothing was added.", s["Small2"]),
-        PageBreak(),
-    ]
-
-    for offset in range(0, len(days), 3):
-        chunk = days[offset:offset + 3]
-        story.append(Paragraph(f"Days {offset + 1}–{offset + len(chunk)}", s["H1"]))
-        for day in chunk:
-            story.append(Paragraph(day.isoformat(), s["H2"]))
-            rows = [["item_code", "slot", "stock_count", "restocked"]]
-            for item in info["items"]:
-                for slot in info["slots"]:
-                    rows.append([item, slot, "", ""])
-            table = Table(rows, colWidths=[3.0 * cm, 6.0 * cm, 4.4 * cm, 4.4 * cm],
-                          rowHeights=[0.45 * cm] + [0.5 * cm] * 12, hAlign="LEFT")
-            table.setStyle(TableStyle([
-                ("FONTSIZE", (0, 0), (-1, -1), 7.6),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#9fb2c2")),
-                ("BACKGROUND", (0, 0), (-1, 0), LIGHT),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 4),
-            ]))
-            story += [table, Spacer(1, 8)]
-        story.append(PageBreak())
-
-    doc.build(story)
-    print(f"Wrote {path.relative_to(ROOT)}")
-    return path
-
-
-def make_field_visit_kit() -> Path:
-    """A printable 3-page kit: the words to say, the counting rules, the slip."""
-    ensure_dirs()
-    path = REPORT_DIR / "field_visit_kit.pdf"
-    doc = SimpleDocTemplate(str(path), pagesize=A4, leftMargin=1.7 * cm,
-                            rightMargin=1.7 * cm, topMargin=1.6 * cm,
-                            bottomMargin=1.6 * cm,
-                            title="Shop visit kit — what to say and how to count")
-    s = _style_sheet()
-    info = describe(load_raw())
-
-    def bullets(items: list[str]) -> list:
-        return [Paragraph(f"• {text}", s["Body2"]) for text in items]
-
-    story: list = [
-        Paragraph("Shop visit kit", s["TitleBig"]),
-        Paragraph("What to say to a shopkeeper, how to count, and a permission "
-                  "slip you can leave behind. Print at A4; take the blank log sheet "
-                  f"({info['n_days']} days) plus a pen. One shop, "
-                  f"{info['n_items']} products, anonymous codes only.", s["Sub"]),
-        Paragraph("Say this — English", s["H1"]),
-        Paragraph(
-            "Assalam-o-alaikum. I am a student doing a 4-week data project for my "
-            "university course. It is about how much stock is left on a shelf at "
-            "different times of day, so a shop can be told when to refill before "
-            "something runs out.", s["Body2"]),
-        Paragraph(
-            f"I would like to count {info['n_items']} of your products — just how many "
-            "packs are on the shelf — four times a day for 14 days. That takes about "
-            "two minutes each time, and I will stay out of the way of customers.", s["Body2"]),
-        Paragraph(
-            "I will write the products as Item A, B and C. I will not record your "
-            "shop's name, your name, prices, or where you buy from, and no rupee "
-            "sales figures go into the project. If you allow it, I would also take a "
-            "photo of the shelf with a small date slip in it — never with anyone's "
-            "face in it.", s["Body2"]),
-        Paragraph(
-            "You can say no, and you can stop me at any time; I will delete what I "
-            "have and not use it. If you like, I will show you the finished chart of "
-            "your own shelf before I submit anything.", s["Body2"]),
-        Paragraph("Say this — Roman Urdu", s["H1"]),
-        Paragraph(
-            "Assalam-o-alaikum. Main ek student hoon, university ke 4 hafte ke data "
-            "project ke liye. Ye project is baare mein hai ke din ke mukhtalif waqt "
-            "par shelf par kitna stock bacha hai, taake waqt par refill kiya ja sake.",
-            s["Body2"]),
-        Paragraph(
-            f"Main aap ke {info['n_items']} products ginna chahta hoon — sirf ye ke shelf "
-            "par kitne packet hain — din mein 4 baar, 14 din tak. Har baar do minute "
-            "lagte hain, aur main customers ke kaam mein rukawat nahi dalunga.",
-            s["Body2"]),
-        Paragraph(
-            "Products ko main Item A, B, C likhunga. Aap ki dukaan ka naam, aap ka "
-            "naam, qeemat, ya aap kahan se maal lete hain — kuch bhi record nahi "
-            "hoga, aur sale ke rupay bhi project mein nahi jayenge. Agar aap ijazat "
-            "dein to shelf ki photo bhi le sakta hoon, sath tareekh ki chit — kisi ke "
-            "chehre ke baghair.", s["Body2"]),
-        Paragraph(
-            "Aap mana kar sakte hain, aur kabhi bhi rok sakte hain — main data delete "
-            "kar dunga. Agar chahein to submit se pehle aap ko aap ki hi shelf ka "
-            "chart dikha dunga.", s["Body2"]),
-        PageBreak(),
-        Paragraph("Promise these — and nothing more", s["H1"]),
-        _table([
-            ["Say yes to", "Never say"],
-            ["anonymous codes and counts only", "“I'll make your sales data”"],
-            ["“stop anytime, I'll delete it”", "“it's only practice, it doesn't matter”"],
-            ["“I'll show you the chart first”", "“your name will be in my report”"],
-            ["“photos only with your permission”", "“just a quick picture”"],
-            ["“two minutes, at your quiet hours”", "“I'll come whenever I like”"],
-        ], [8.3, 8.3]),
-        Spacer(1, 10),
-        Paragraph("If the answer is no", s["H2"]),
-        Paragraph("Thank them and leave. A refusal is a normal result, not an "
-                  "objection to argue with. One shop is enough for this project; "
-                  "never collect from a second shop without the same permission.",
-                  s["Body2"]),
-        Paragraph("How to count, so the numbers mean something", s["H1"]),
-    ]
-    story += bullets([
-        "Count what a customer could take right now, from the display shelf only — "
-        "never the back store, store room, or boxes under the counter. Decide once, "
-        "then keep it identical for all 14 days.",
-        "Count packs and fronts, not weight. If the shelf is two rows deep, count "
-        "what you can actually see and note it once.",
-        "restocked = units added to that shelf since your last check of that item. "
-        "If the shopkeeper refilled while you were away, ask how many. If nobody "
-        "knows, write 0 and put “refill unknown” in note.",
-        "Never fill a gap from memory. A row you did not observe should not exist; "
-        "the checker lists missing days and a gap is honest.",
-        "Write 0, never a blank, when nothing was added.",
-    ])
-    story += [Paragraph("Photos that stay usable", s["H1"])]
-    story += bullets([
-        "One wide photo per check if all products fit the frame; otherwise one per "
-        "product. 56–168 photos for the whole study is plenty.",
-        "Put a small paper slip in the frame: date, time, slot, item code.",
-        "Straight on, whole shelf, flash off; same angle every time so counts stay "
-        "comparable.",
-        "No faces, no customers, no staff, no receipts, no price tags if the owner "
-        "prefers — crop or re-shoot instead of arguing.",
-        "Keep the originals untouched; name files 2026-11-25_post-evening_ITEM-A.jpg "
-        "so they match the log.",
-        "A photo is a cross-check on the count, not the data. If they disagree, fix "
-        "the row from the photo and note it.",
-    ])
-    story += [
-        PageBreak(),
-        Paragraph("Permission slip — leave this with the shopkeeper", s["H1"]),
-        Paragraph("Read the script above first, then fill this in together. "
-                  "Everything is optional except the two signatures and the "
-                  "photo tick-box.", s["Small2"]),
-        Spacer(1, 8),
-    ]
-
-    slip = Table([
-        [Paragraph("<b>Student</b> (name, course, phone)", s["Body2"]),
-         Paragraph("", s["Body2"])],
-        [Paragraph("<b>Date of first visit</b>", s["Body2"]), Paragraph("", s["Body2"])],
-        [Paragraph("<b>Products counted as</b>", s["Body2"]),
-         Paragraph("ITEM-A &nbsp;/&nbsp; ITEM-B &nbsp;/&nbsp; ITEM-C", s["Body2"])],
-        [Paragraph("<b>Checks</b>", s["Body2"]),
-         Paragraph("4 per day (pre_morning, post_morning, pre_evening, "
-                   "post_evening) &nbsp;·&nbsp; 14 days", s["Body2"])],
-        [Paragraph("<b>Shopkeeper</b> (name optional — you can leave this blank)",
-                   s["Body2"]), Paragraph("", s["Body2"])],
-    ], colWidths=[6.6 * cm, 10.0 * cm])
-    slip.setStyle(TableStyle([
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#9fb2c2")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("BACKGROUND", (0, 0), (0, -1), LIGHT),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ("FONTSIZE", (0, 0), (-1, -1), 9),
-    ]))
-    story += [slip, Spacer(1, 10)]
-
-    agree = Table([
-        [Paragraph(
-            "I have had this project explained to me. I agree that the counts taken "
-            "on my shelf may be used in a student project, anonymously, with no shop "
-            "name, person, price or supplier recorded. I understand I can stop at any "
-            "time and ask for the data to be deleted.", s["Body2"])],
-        [Paragraph(
-            "<b>Photos:</b> &nbsp;&nbsp;☐ shelf photos allowed &nbsp;&nbsp;&nbsp; "
-            "☐ no photos, counts only", s["Body2"])],
-        [Paragraph("<br/><br/>Shopkeeper signature or thumbprint "
-                   "____________________________ &nbsp;&nbsp; Date ____________",
-                   s["Body2"])],
-        [Paragraph("Student signature ____________________________ "
-                   "&nbsp;&nbsp; Date ____________", s["Body2"])],
-    ], colWidths=[16.6 * cm])
-    agree.setStyle(TableStyle([
-        ("BOX", (0, 0), (-1, -1), 1, NAVY),
-        ("INNERGRID", (0, 0), (-1, -1), 0.3, colors.HexColor("#c7d4de")),
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#fbfdff")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 9),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 9),
-        ("TOPPADDING", (0, 0), (-1, -1), 7),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 7),
-    ]))
-    story += [agree, Spacer(1, 12)]
-    story += [Paragraph(
-        "Keep this slip with your raw log. Do not upload it: the report, the deck and "
-        "the repository carry only the five anonymous columns. If the shopkeeper asks "
-        "for the data to be withdrawn, delete the rows, the photos and the slip, and "
-        "say so in the report.", s["Small2"])]
-
-    doc.build(story)
-    print(f"Wrote {path.relative_to(ROOT)}")
-    return path
-
-
+# ------------------------------------------------------------------------- main
 def main() -> None:
     with METRICS.open(encoding="utf-8") as fh:
         metrics = json.load(fh)
     make_pdf(metrics)
     make_pptx(metrics)
-    make_handwritten_notes(metrics)
-    make_field_log_template()
-    make_field_visit_kit()
 
 
 if __name__ == "__main__":

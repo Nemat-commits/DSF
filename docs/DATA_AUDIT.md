@@ -1,9 +1,8 @@
 # Data audit — supplied log vs. working log
 
 This is the before/after evidence the DSC293 handbook asks for: counts, missing entries,
-duplicates, invalid ranges, inconsistent categories and anomalies. The review of the
-supplied file is in `DATA_REVIEW_store_log.md`; this page is the short audit table used in
-the report (§5.1).
+duplicates, invalid ranges, inconsistent categories and anomalies. It also records the
+cleaning decisions used in the report (§5.1).
 
 ## 1. Shape
 
@@ -56,8 +55,7 @@ duplicate check exists, a slot is unknown, or a gap is not declared in `GAP_DAYS
    `pre_evening`, `post_evening`), not alphabetically.
 5. `remaining_count` built as the next observed `stock_count` for the same item; the last
    row per item is left unscored.
-6. No imputation, interpolation, date shift or synthetic row. The optional seeded
-   simulation is a separate file and never the working log.
+6. No imputation, interpolation, date shift or synthetic row.
 
 ## 4. Why the gaps are not filled
 

@@ -62,14 +62,7 @@ The evening check sells a median of 3 units and the pre-morning check usually re
 0 — trade happens during the two sale periods, not at the before-trade checks. These
 facts drive the 6-unit alert level and the EDA in the report.
 
-## `simulated_baseline_14days.csv`
+## Collection file
 
-The alternative seeded simulation (168 rows, seed `20261124`), produced only by
-`python -m dsf.generate_data`. Kept so the synthetic baseline is reproducible; it is
-never the working log.
-
-## `field_log_template.csv`
-
-Header-only five-column sheet for collecting a log in another shop, with the protocol
-in `docs/DATA_COLLECTION_PROTOCOL.md` and the printable version in
-`outputs/reports/field_log_blank_template.pdf`.
+The working log is the only raw data file needed by the pipeline. The original named CSV,
+the permission slip and the product-to-code mapping stay private and are not committed.
