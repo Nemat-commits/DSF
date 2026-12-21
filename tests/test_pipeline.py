@@ -4,6 +4,8 @@ import json
 
 import joblib
 import pandas as pd
+from pypdf import PdfReader
+from pptx import Presentation
 
 from dsf.config import (FEATURE_COLUMNS, FEATURES_FULL, FIGURE_DIR, GAP_DAYS,
                         METRICS, MODEL_DIR, MODELLING_SET, PREDICTIONS, RAW_LOG,
@@ -67,12 +69,17 @@ def test_saved_artifacts_exist():
     assert len(log) == info_rows()
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Report.pdf").stat().st_size > 10_000
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx").stat().st_size > 10_000
-    assert (REPORT_DIR / "handwritten_notes_facsimile.pdf").stat().st_size > 5_000
+    assert (REPORT_DIR / "study_notes_facsimile.pdf").stat().st_size > 5_000
     assert (REPORT_DIR / "field_log_blank_template.pdf").stat().st_size > 5_000
     assert (REPORT_DIR / "field_visit_kit.pdf").stat().st_size > 5_000
-    assert (ROOT / "docs" / "DATA_COLLECTION_PROTOCOL.md").stat().st_size > 1_000
-    assert (ROOT / "docs" / "FIELD_VISIT_SCRIPT.md").stat().st_size > 2_000
-    assert len(list(FIGURE_DIR.glob("*.png"))) >= 6
+    for name in ("DATA_COLLECTION_PROTOCOL.md", "FIELD_VISIT_SCRIPT.md",
+                 "DATA_AUDIT.md", "HANDWRITTEN_NOTEBOOK_GUIDE.md",
+                 "VIVA_PREP.md", "SUBMISSION_CHECKLIST.md"):
+        assert (ROOT / "docs" / name).stat().st_size > 1_000
+    assert (ROOT / "CONTRIBUTIONS.md").stat().st_size > 500
+    assert len(list(FIGURE_DIR.glob("*.png"))) >= 11
+    assert (FIGURE_DIR / "dashboard_home.png").is_file()
+    assert (FIGURE_DIR / "dashboard_predict.png").is_file()
 
 
 def test_group_cover_line_pairs_members_with_reg_numbers(monkeypatch):
@@ -184,6 +191,55 @@ def test_gaps_are_documented_not_ignored():
     assert "calendar day(s) of the study window carry no checks" in notes
     assert "inside an observed day are absent" in notes
     assert "stock is 0" not in notes                # one stockout is not a warning
+
+
+def test_report_meets_the_handbook_structure_and_length():
+    """The report must be 8--15 pages and contain all twelve required sections."""
+    reader = PdfReader(REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Report.pdf")
+    assert 8 <= len(reader.pages) <= 15
+    text = "\n".join(page.extract_text() or "" for page in reader.pages)
+    for heading in ("2. Abstract", "3. Introduction", "4. Dataset",
+                    "5. Cleaning and preparation", "6. Exploratory analysis",
+                    "7. Modelling", "8. Evaluation and comparison",
+                    "9. Frontend dashboard", "10. Results and recommendations",
+                    "11. Limitations", "12. Conclusion and references"):
+        assert heading in text, heading
+    for required in ("References", "External assistance and AI acknowledgement",
+                     "Group: Nemat Ullah", "Instructor",
+                     "DSC293 course instructor", "Semester"):
+        assert required in text, required
+
+
+def test_deck_has_fifteen_slides_in_the_handbook_order():
+    prs = Presentation(REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx")
+    assert 10 <= len(prs.slides) <= 15
+    titles = []
+    for slide in prs.slides:
+        texts = [shape.text_frame.text.split("\n")[0]
+                 for shape in slide.shapes
+                 if shape.has_text_frame and shape.text_frame.text.strip()]
+        titles.append(texts[0] if texts else "")
+    expected = ["Shelf Stock Level Forecast", "Problem statement",
+                "Objective and scope", "Dataset and sources",
+                "Data quality and cleaning", "Main EDA charts",
+                "Patterns, anomalies and insights", "Three models + baseline",
+                "Model comparison", "Selected model and reasoning",
+                "Working dashboard", "Recommendations and decision impact",
+                "Limitations and ethics", "Conclusion", "Q&A"]
+    assert titles == expected
+
+
+def test_compliance_documents_and_dashboard_charts():
+    contributions = (ROOT / "CONTRIBUTIONS.md").read_text(encoding="utf-8")
+    for name in ("Nemat Ullah", "Saud Akbar Khan", "Muhammad Waleed",
+                 "FA23-BSE-088", "FA23-BSE-105", "FA23-BSE-081"):
+        assert name in contributions
+    html = create_app().test_client().get("/").get_data(as_text=True)
+    # One interactive SVG plus four figure images = five frontend charts.
+    assert html.count("<svg") >= 1
+    assert html.count("<img ") >= 4
+    assert "How to use this dashboard" in html
+    assert "Project overview" in html
 
 
 def _toy_log() -> pd.DataFrame:

@@ -2,6 +2,12 @@
   "seed": 20261124,
   "target": "remaining_count",
   "primary_metric": "MAE (units remaining at next check)",
+  "model_settings": {
+    "linear_regression": "ordinary least squares; same one-hot + numeric features",
+    "decision_tree": "DecisionTreeRegressor(max_depth=5, min_samples_leaf=4)",
+    "random_forest": "RandomForestRegressor(n_estimators=300, max_depth=8, min_samples_leaf=2, n_jobs=-1)",
+    "baseline_persistence": "next count = current count"
+  },
   "split": {
     "train_rows": 93,
     "test_rows": 33,
@@ -38,6 +44,16 @@
     "r2": 0.681
   },
   "best_model": "linear_regression",
+  "baseline_comparison": {
+    "best_model": "linear_regression",
+    "best_mae": 2.731,
+    "baseline_mae": 2.576,
+    "mae_difference": 0.155,
+    "ci_low": -0.707,
+    "ci_high": 1.11,
+    "resamples": 2000,
+    "interpretation": "A positive difference means the best trained model has a larger average error than persistence. The 95% paired-bootstrap interval describes uncertainty from the 33 held-out checks only."
+  },
   "low_stock_threshold": 6,
   "train_stock_ranges": {
     "ITEM-A": {

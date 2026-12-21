@@ -5,6 +5,7 @@ from __future__ import annotations
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
 from .config import FIGURE_DIR, LOW_STOCK_THRESHOLD, PROVENANCE_LABEL, ensure_dirs
@@ -85,6 +86,64 @@ def plot_eda(df: pd.DataFrame) -> None:
     ax.grid(axis="y", alpha=0.25)
     fig.tight_layout()
     _save(fig, "eda_restocks.png")
+
+    # Distribution, not just the trajectory: the alert level has to work for
+    # shelves of different sizes, so the spread per item matters.
+    fig, ax = plt.subplots(figsize=(8, 4.4))
+    data = [df.loc[df["item_code"] == item, "stock_count"] for item in items]
+    bp = ax.boxplot(data, tick_labels=items, patch_artist=True, widths=0.55)
+    for patch, item in zip(bp["boxes"], items):
+        patch.set_facecolor(colors[item])
+        patch.set_alpha(0.55)
+    rng = np.random.default_rng(7)
+    for i, (item, values) in enumerate(zip(items, data), start=1):
+        jitter = rng.uniform(-0.14, 0.14, size=len(values))
+        ax.scatter(i + jitter, values, s=14, color=colors[item], alpha=0.65,
+                   edgecolors="white", linewidths=0.4, zorder=3)
+    ax.axhline(LOW_STOCK_THRESHOLD, color="#c0392b", linestyle="--", linewidth=1.2,
+               label=f"{LOW_STOCK_THRESHOLD}-unit alert level")
+    ax.set_xlabel("anonymous item code")
+    ax.set_ylabel("units visible on the shelf")
+    ax.set_title("Distribution of shelf counts by item (one point per check)")
+    ax.legend(fontsize=8, loc="upper right")
+    ax.grid(axis="y", alpha=0.25)
+    fig.tight_layout()
+    _save(fig, "eda_stock_distribution.png")
+
+    # Do high shelves sell more between checks? If not, repeating today's count
+    # is a strong baseline, which is exactly what the holdout shows.
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+    pairs = df[(df["days_since_prev"] <= 1) & (df["sales_since_prev"] >= 0)]
+    for item in items:
+        part = pairs[pairs["item_code"] == item]
+        ax.scatter(part["stock_count"], part["sales_since_prev"], s=26,
+                   color=colors[item], alpha=0.72, edgecolors="white",
+                   linewidths=0.4, label=item)
+    ax.set_xlabel("units on the shelf at this check")
+    ax.set_ylabel("units sold before the next check")
+    ax.set_title("Shelf level vs. units sold (consecutive-day intervals only)")
+    ax.legend(fontsize=8, title="item")
+    ax.grid(alpha=0.25)
+    fig.tight_layout()
+    _save(fig, "eda_stock_vs_sales.png")
+
+    # Daily demand: the decision operates at the day level, and the empty days
+    # must not be drawn as zero-demand days.
+    daily = (df[df["days_since_prev"] <= 1]
+             .groupby(pd.to_datetime(df["date"]).dt.date)["sales_since_prev"].sum()
+             .sort_index())
+    fig, ax = plt.subplots(figsize=(9, 4.2))
+    ax.bar([str(day) for day in daily.index], daily.to_numpy(), color="#3a86b7",
+           edgecolor="white")
+    for i, value in enumerate(daily.to_numpy()):
+        ax.text(i, value + 0.7, f"{int(value)}", ha="center", fontsize=7.5)
+    ax.set_xlabel("observed date (closed or missed days are absent, not zero)")
+    ax.set_ylabel("units sold during the day")
+    ax.set_title("Units sold per observed day, all three items")
+    ax.tick_params(axis="x", rotation=45)
+    ax.grid(axis="y", alpha=0.25)
+    fig.tight_layout()
+    _save(fig, "eda_daily_sales.png")
 
 
 def plot_results(df: pd.DataFrame, predictions: pd.DataFrame,

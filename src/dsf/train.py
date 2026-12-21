@@ -104,10 +104,44 @@ def train_and_evaluate(seed: int = SEED, test_days: int = TEST_DAYS) -> dict:
         for item, group in train.groupby("item_code")
     }
 
+    # Paired bootstrap over the 33 held-out checks: how certain can we be that
+    # the ranking is real? Resampling rows keeps the pairing between each
+    # model's error and the baseline's error on the same check.
+    y_actual = predictions["actual"].to_numpy()
+    best_abs = np.abs(predictions[best].to_numpy() - y_actual)
+    base_abs = np.abs(baseline_pred - y_actual)
+    rng = np.random.default_rng(seed)
+    diffs = []
+    for _ in range(2000):
+        idx = rng.integers(0, len(best_abs), len(best_abs))
+        diffs.append(float(best_abs[idx].mean() - base_abs[idx].mean()))
+    ci_low, ci_high = np.percentile(diffs, [2.5, 97.5])
+    baseline_comparison = {
+        "best_model": best,
+        "best_mae": float(results[best]["mae"]),
+        "baseline_mae": float(baseline["mae"]),
+        "mae_difference": round(float(best_abs.mean() - base_abs.mean()), 3),
+        "ci_low": round(float(ci_low), 3),
+        "ci_high": round(float(ci_high), 3),
+        "resamples": 2000,
+        "interpretation": (
+            "A positive difference means the best trained model has a larger "
+            "average error than persistence. The 95% paired-bootstrap interval "
+            "describes uncertainty from the 33 held-out checks only."
+        ),
+    }
+
     metrics = {
         "seed": seed,
         "target": TARGET,
         "primary_metric": "MAE (units remaining at next check)",
+        "model_settings": {
+            "linear_regression": "ordinary least squares; same one-hot + numeric features",
+            "decision_tree": "DecisionTreeRegressor(max_depth=5, min_samples_leaf=4)",
+            "random_forest": ("RandomForestRegressor(n_estimators=300, max_depth=8, "
+                              "min_samples_leaf=2, n_jobs=-1)"),
+            "baseline_persistence": "next count = current count",
+        },
         "split": {
             "train_rows": int(len(train)),
             "test_rows": int(len(test)),
@@ -121,6 +155,7 @@ def train_and_evaluate(seed: int = SEED, test_days: int = TEST_DAYS) -> dict:
         "models": results,
         "baseline_persistence": baseline,
         "best_model": best,
+        "baseline_comparison": baseline_comparison,
         "low_stock_threshold": int(LOW_STOCK_THRESHOLD),
         "train_stock_ranges": train_ranges,
         "range_guard": (

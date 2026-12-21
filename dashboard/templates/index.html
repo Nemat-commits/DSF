@@ -27,6 +27,11 @@
   .card .value { font-size:27px; font-weight:700; margin-top:5px; }
   .card .hint { color:var(--muted); font-size:11px; margin-top:3px; }
   .grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(290px,1fr); gap:18px; }
+  .chart-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+  figure { margin:0; }
+  figcaption { color:var(--muted); font-size:11px; line-height:1.45; margin-top:6px; }
+  .overview p { margin:0; color:var(--muted); font-size:12.5px; line-height:1.65; }
+  .overview b { color:var(--ink); }
   .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px;
            padding:18px 20px; margin-bottom:18px; }
   .panel h2 { margin:0 0 14px; font-size:16px; }
@@ -57,7 +62,7 @@
   .note { color:var(--muted); font-size:11.5px; line-height:1.6; }
   img { width:100%; border-radius:8px; }
   footer { color:var(--muted); font-size:11px; text-align:center; padding:20px; }
-  @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+  @media (max-width:900px) { .grid { grid-template-columns:1fr; } .chart-grid { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -69,8 +74,22 @@
       {{ summary.n_rows }} checks over {{ summary.n_days }} days ×
       {{ summary.n_items }} anonymous items · decision: how much will be left
       at the next check?</div>
+  <div class="sub">Source: {{ provenance }} · period {{ summary.start }} → {{ summary.end }}
+      ({{ summary.span_days }} calendar days, {{ summary.n_days }} observed) ·
+      target user: the shopkeeper or duty staff who decides when to refill</div>
 </header>
 <main>
+  <section class="panel overview">
+    <h2>Project overview</h2>
+    <p><b>Problem:</b> a small shop cannot see how fast a shelf is selling until
+       it is empty. <b>Decision:</b> estimate the count at the next check and flag
+       a shelf that will fall below {{ threshold }} units. <b>Data:</b>
+       {{ summary.n_rows }} real, pseudonymised checks from one neighbourhood store,
+       {{ summary.start }} → {{ summary.end }}. <b>User:</b> the shopkeeper or duty
+       staff, who can act by bringing a check forward or refilling before the next
+       sale period. <b>Safety:</b> no shop, brand, price or person is stored here.</p>
+  </section>
+
   <div class="cards">
     <div class="card"><div class="label">Best model MAE</div>
       <div class="value" id="kpi-mae">—</div><div class="hint">units at next check</div></div>
@@ -99,6 +118,21 @@
            happened on those days. Shaded band marks the low-stock zone;
            a longer gap between points is a day the shop was shut or the visit was
            missed, not a plotting error.</p>
+      </section>
+
+      <section class="panel">
+        <h2>Data views — three more charts</h2>
+        <div class="chart-grid">
+          <figure><img src="/figures/eda_sales_by_slot.png" alt="Box plot of units sold per sale period">
+            <figcaption>Demand is concentrated in the two sale periods; the
+              before-trade checks mostly record the starting level.</figcaption></figure>
+          <figure><img src="/figures/eda_stock_distribution.png" alt="Distribution of shelf counts by item">
+            <figcaption>Shelf sizes differ by item, so one absolute alert level is
+              a compromise, not a per-item optimum.</figcaption></figure>
+          <figure><img src="/figures/eda_restocks.png" alt="Restock events by item">
+            <figcaption>Refills are frequent and clustered when the shelf runs low;
+              the median refill is {{ median_refill|round(0)|int }} units.</figcaption></figure>
+        </div>
       </section>
 
       <section class="panel">
@@ -154,6 +188,22 @@
       </section>
     </div>
   </div>
+
+  <section class="panel">
+    <h2>How to use this dashboard, and what it cannot do</h2>
+    <p class="note" style="font-size:12.5px">
+      <strong>Use:</strong> pick a model, move the alert threshold, read the KPI cards,
+      then press <em>Forecast remaining count</em> for a what-if check. The forecast is
+      a prompt to look at the shelf, not an automatic order.
+      <strong>Limits:</strong> one shop, {{ summary.n_days }} observed days,
+      {{ summary.n_items }} items and a short held-out window; {{ summary.gap_days|length }}
+      closed/missed days and {{ summary.missing_checks|length }} absent midday checks;
+      only one true stockout, so alert precision is unmeasured; no prices or margins;
+      point forecasts only, with no prediction interval. What-if inputs outside the
+      training ranges are refused (HTTP 422) instead of extrapolated.
+      <strong>Privacy:</strong> anonymous codes and counts only; the product-to-code
+      mapping and any consent slip stay outside this repository.</p>
+  </section>
 
   <p class="note" style="margin-top:18px">
     {% if simulated %}
@@ -302,8 +352,10 @@ $('predict-form').addEventListener('submit', async e=>{
       `<table style="margin:0"><thead><tr><th>Model</th>` +
       `<th style="text-align:right">Units</th></tr></thead><tbody>${rows}</tbody></table>` +
       `<div style="margin-top:8px;font-size:13px">${r.low_stock?'<span style="color:#ff8f8f">⚠ Below the ' + r.threshold + '-unit alert level</span>':'<span style="color:#6fd39a">✓ Above the ' + r.threshold + '-unit alert level</span>'}` +
-      `<br><span style="color:#8aa3b5;font-size:12px">Saved models disagree by a few tenths of a unit; ` +
-      `the comparison table shows which one is best on the held-out days.</span></div>`;
+      `<div style="margin-top:6px;font-weight:700">${r.low_stock ? 'Action: bring the next check forward and refill before the next sale period.' : 'Action: no refill needed now; re-check at the next scheduled slot.'}</div>` +
+      `<br><span style="color:#8aa3b5;font-size:12px">Confirm with a physical count before acting; ` +
+      `the saved models can disagree by several units, and the comparison table ` +
+      `shows which one is best on the held-out days.</span></div>`;
   } catch(err){ $('prediction').textContent = 'Error: '+err.message; }
 });
 

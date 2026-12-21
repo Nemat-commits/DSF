@@ -42,6 +42,8 @@ def create_app() -> Flask:
         metrics = json.load(fh)
     snapshots = latest_snapshots(features)
     summary = describe(raw)
+    refills = raw[raw["restocked"] > 0]
+    median_refill = float(refills["restocked"].median()) if len(refills) else 0.0
     model_names = list(metrics["models"]) + ["persistence"]
 
     # One compact series per item: full observed history + out-of-sample
@@ -78,6 +80,7 @@ def create_app() -> Flask:
                                default_model=metrics["best_model"],
                                threshold=metrics["low_stock_threshold"],
                                summary=summary, provenance=PROVENANCE_LABEL,
+                               median_refill=median_refill,
                                simulated=DATA_IS_SIMULATED,
                                train_end=split["train_days"].split(" to ")[-1],
                                test_start=split["test_days"].split(" to ")[0],

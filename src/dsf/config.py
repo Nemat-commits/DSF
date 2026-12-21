@@ -54,6 +54,25 @@ PROVENANCE_LABEL = ("seeded simulation baseline" if DATA_IS_SIMULATED
 GROUP_REG = "FA23-BSE-088, FA23-BSE-105, FA23-BSE-081"
 GROUP_MEMBERS = "Nemat Ullah, Saud Akbar Khan, Muhammad Waleed"
 
+# Course and cover fields. The student names and registration numbers above come
+# from the group; the instructor name is the one field the group must confirm
+# with the course office before printing. It is deliberately a neutral label
+# rather than a guessed person's name.
+COURSE_CODE = "DSC293"
+COURSE_NAME = "Data Science Fundamentals"
+COURSE_TITLE = "DSC293 — Data Science Fundamentals"
+PROJECT_ID = "14 / 35"
+PROJECT_AREA = "Food & Shops"
+INSTRUCTOR = "DSC293 course instructor"
+SEMESTER = "Fall 2026"
+SUBMISSION_DATE = "19 December 2026"
+
+# Screenshots of the running dashboard, captured from the app itself and embedded
+# in the report and deck. They live with the other figures so a rebuild never
+# silently drops them.
+DASHBOARD_HOME_SHOT = FIGURE_DIR / "dashboard_home.png"
+DASHBOARD_PREDICT_SHOT = FIGURE_DIR / "dashboard_predict.png"
+
 
 def group_line() -> str:
     """One-line group identity for the report, deck and dashboard footer.
