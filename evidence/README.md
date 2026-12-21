@@ -1,19 +1,35 @@
-# Evidence — add your own scans and photos here
+# Evidence — the files you add before submission
 
-This folder is the place for the proof that the log was kept in a shop. The pipeline
-never reads it, so adding images cannot change the models, the report or the dashboard.
-The repository ships the folder empty on purpose: the evidence is yours to add, and it
-must be checked for personal and commercial details before it is committed.
+This folder is the proof that the log was kept in a shop, plus the scanned handwritten
+notebook. The pipeline never reads it, so adding files cannot change the models, the
+report or the dashboard. The repository ships the folder empty on purpose: the evidence
+is yours to add, and it must be checked for personal and commercial details before it is
+committed.
 
-## What to add
+## Required before hand-in
 
-| Evidence | Suggested file name | Why it matters |
+| Evidence | Exact path | Status |
 |---|---|---|
-| Scans/photos of the filled log sheets (one per page or per day) | `2026-11-26_log_page.jpg`, `2026-11-27_log_page.jpg`, … | shows the counts were written at the time, in the shop |
-| A dated shelf photo for at least a few checks (only if the shopkeeper allowed photos) | `2026-11-28_post_midday_ITEM-B.jpg` | cross-checks a written count against what was on the shelf |
-| A short note on the collection (who asked, when permission was given, which days were closed) — **no names** | `collection_note.md` | explains the three empty days and the one midday gap |
-| A redacted photo of the printed brief/approval, if the course asks for it | `brief.jpg` | proves the scope was approved |
-| Scans of handwritten notes, if you write them by hand | `notes_page_1.jpg`, `notes_page_2.jpg` | the brief asks for handwritten notes; the generated facsimile in `outputs/reports/` is the fallback if handwriting is not available |
+| **Handwritten notebook**, 8–15 pages, your own handwriting, scanned in order | `evidence/handwritten_notebook.pdf` | **you must add this**; a 12-page outline is in `docs/HANDWRITTEN_NOTEBOOK_GUIDE.md` |
+| Scans/photos of the filled log sheets | `evidence/2026-11-26_log_page.jpg`, … or `evidence/log_sheets.pdf` | you must add this |
+| A short, anonymous collection note (who asked, when permission was given, which days were closed) — **no names** | `evidence/collection_note.md` | you must add this |
+| A dated shelf photo for a few checks (only if the shopkeeper allowed photos) | `evidence/2026-11-28_post_check_ITEM-B.jpg` | optional |
+
+The generated `outputs/reports/study_notes_facsimile.pdf` is a **study aid only**.
+It is not original handwriting and must not be submitted as the notebook. Rename or
+delete it if your course checks for generated notes.
+
+## Already captured for you
+
+The two dashboard screenshots embedded in the report and deck are generated from the
+running app:
+
+- `outputs/figures/dashboard_home.png`
+- `outputs/figures/dashboard_predict.png`
+
+They are not evidence of field collection; they are evidence that the frontend works.
+You can recapture them from your own machine after any dashboard change (open `/`, take a
+screenshot; use the what-if form for the second one).
 
 ## What must NOT go in this folder
 
@@ -30,13 +46,13 @@ The project's promise is anonymous counts only.
 ## How the evidence is used
 
 The report describes a **pseudonymised store log** and does not claim photographs as
-evidence. When you add the images, mention them in the viva/demo as the source record
-for the counts, and keep the claim precise: *these pages are the sheets the counts were
-copied from*. The `note` column in `data/raw/shop_log_14days.csv` is the audit trail
-inside the data; this folder is the audit trail outside it.
+evidence. In the viva/demo, describe the scans as the source record for the counts and
+keep the claim precise: *these pages are the sheets the counts were copied from*. The
+`note` column in `data/raw/shop_log_14days.csv` is the audit trail inside the data; this
+folder is the audit trail outside it.
 
 ## Naming and size
 
 Keep images under ~2 MB each (resize phone photos before committing). Page scans are
 enough; there is no need to upload every photo at full resolution. If the course asks
-for a single evidence PDF, combine the pages into `evidence/log_sheets.pdf`.
+for a single evidence PDF, combine the log pages into `evidence/log_sheets.pdf`.

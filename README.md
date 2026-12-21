@@ -1,48 +1,33 @@
 # DSC293 — Shelf Stock Level Forecast
 
-**Project 14/35 · Food & Shops · 4-week capstone**
+**Project 14/35 · Food & Shops · Final capstone**
 
-Decision question: *estimate how many units will remain on the shelf at the next check.*
+Decision question: *how many units will remain on the shelf at the next check, and does
+that fall below the six-unit alert level?*
+
 The submission contains a real 14-day store log, EDA, three regression models with a
-chronological comparison, a working Flask dashboard, a PDF report, a PPT deck and a
-handwritten-style notes sheet.
+chronological holdout and a persistence baseline, a working Flask dashboard, a typed
+PDF report, a 15-slide deck and the slot for the scanned handwritten notebook.
 
 > ## Data provenance — read this first
-> The log analysed here is a **real store log** kept in one neighbourhood general
-> store between **26 November and 9 December 2026**, supplied for this project. The
-> import step pseudonymised it before anything entered the repository: the shop name
-> and the three product names were replaced by `ITEM-A/B/C`, the shop column was
-> dropped, and the product→code mapping is deliberately not stored here. What remains
-> is a date, an anonymous code, a slot, two counts and a free-text note — no brand,
-> price, supplier, customer or owner identity.
+> The log analysed here is a **real store log** kept in one neighbourhood general store
+> between **26 November and 9 December 2026**, supplied for this project. The import step
+> pseudonymised it before anything entered the repository: the shop name and the three
+> product names were replaced by `ITEM-A/B/C`, the shop column was dropped, and the
+> product→code mapping is deliberately not stored here. What remains is a date, an
+> anonymous code, a slot, two counts and a free-text note — no brand, price, supplier,
+> customer or owner identity.
 >
 > The study window is 14 days but only **11 days carry counts**: the shop was shut on
 > 30 Nov and 1 Dec, and the visit was missed on 6 Dec. Those days are declared in
 > `src/dsf/config.py` (`GAP_DAYS`) and left empty rather than filled with invented
-> numbers; one midday check on 4 Dec is absent for the same reason. `days_since_prev`
-> tells the models when a row follows a gap, so a three-day sell-down is not read as
-> one bumper evening.
+> numbers; three midday checks on 4 Dec are absent for the same reason. `days_since_prev`
+> tells the models when a row follows a gap, so a three-day sell-down is not read as one
+> bumper evening. `docs/DATA_AUDIT.md` and `docs/DATA_REVIEW_store_log.md` record every
+> check and every fix; `data/raw/README.md` is the data dictionary.
 >
-> The log was supplied for an academic project on the understanding that only
-> anonymous counts would be published. Any written permission belongs with the
-> original file and is not reproduced in this repository.
-> `docs/DATA_REVIEW_store_log.md` records every defect found in the supplied file and
-> every fix applied; `data/raw/README.md` is the data dictionary.
->
-> A different log replaces this one without touching the modelling code:
-> `python -m dsf.import_log <your file> --out data/raw/shop_log_14days.csv` converts a
-> CSV, Excel export or pasted markdown table, and `python -m dsf.validate_log` checks
-> it. The collection kit — `docs/FIELD_VISIT_SCRIPT.md` (what to say,
-> English/Roman Urdu/Urdu), `outputs/reports/field_visit_kit.pdf` (printable, with a
-> permission slip) and `outputs/reports/field_log_blank_template.pdf` — is how another
-> shop's log gets gathered.
-
-## Brief cover fields
-
-The printed brief asks for the group's **REG # and members**. Fill them once in
-`src/dsf/config.py` (`GROUP_REG`, `GROUP_MEMBERS`), rebuild the reports, and the PDF,
-the deck and the dashboard footer carry the line. Left blank, they print fill-in
-underscores. See `docs/SUBMISSION_DETAILS.md`.
+> The written permission stays with the original file and is not reproduced. The
+> identifiable raw CSV and the consent slip must stay private.
 
 ## Results (chronological holdout: training to 5 Dec, test 7–9 Dec)
 
@@ -54,23 +39,20 @@ underscores. See `docs/SUBMISSION_DETAILS.md`.
 | **Persistence baseline ("next = now")** | **2.58** | 3.94 | 0.68 | — |
 
 **None of the three trained models beats the persistence benchmark**, and that is the
-honest headline. The best of them, linear regression, is 0.15 units worse than simply
-repeating the current count. With 93 training rows and 33 scored test checks on one
-shelf, the models do not add information beyond today's count. Random Forest shows
-the clearest overfitting (train 1.76 vs test 2.87). The operational recommendation in
-the report is therefore the naive rule plus a manual check, with the models as a
-cross-check — not an automatic ordering system.
+honest headline. Linear regression is 0.15 units worse than simply repeating the current
+count; the paired bootstrap 95% interval for that difference is **[-0.71, +1.11]**, which
+includes zero. With 93 training rows and 33 scored checks on one shelf, the models do not
+add reliable information beyond today's count. The operational recommendation is the
+naive rule plus a manual count, with the models as a cross-check — not automatic ordering.
 
-Low-stock threshold: **6 units**, chosen from this shelf (evening check median sell-down
-3 units, refills start at a median of 7 units left, median refill 10). It flags 9 of
-129 logged checks and 4 of the 33 held-out checks, so the alert stays meaningful.
+Low-stock threshold: **6 units**, chosen from this shelf (evening median sell-down 3
+units, refills start at a median of 7 units left, median refill 10). It flags 9 of 129
+logged checks and 4 of the 33 held-out checks.
 
-**Safety fallback (train-only scoring).** The brief's optional fallback is implemented
-rather than asserted: `outputs/models/metrics.json` records the stock and refill ranges
-measured in the training window (ITEM-A 1–16 units, ITEM-B 0–29, ITEM-C 7–35), and the
-dashboard refuses a what-if count or refill outside those ranges instead of
-extrapolating. The held-out days all sit inside the measured ranges, and a test checks
-both facts.
+**Safety fallback (train-only scoring).** `outputs/models/metrics.json` records the stock
+and refill ranges measured in the training window (ITEM-A 1–16, ITEM-B 0–29, ITEM-C
+7–35), and the dashboard refuses a what-if count or refill outside those ranges (HTTP
+422) instead of extrapolating. The held-out days all sit inside the measured ranges.
 
 ## Quickstart
 
@@ -81,78 +63,175 @@ python3 -m venv .venv
 PYTHONPATH=src .venv/bin/python -m dsf.validate_log    # check the working log first
 PYTHONPATH=src .venv/bin/python -m dsf.features        # next-check target + features
 PYTHONPATH=src .venv/bin/python -m dsf.train           # 3 models, metrics, figures
-PYTHONPATH=src .venv/bin/python -m dsf.make_reports    # PDF, PPTX, notes
+PYTHONPATH=src .venv/bin/python -m dsf.make_reports    # PDF, PPTX, notes, field kit
 PYTHONPATH=src .venv/bin/python -m dsf.dashboard_app   # dashboard on :5000
 ```
 
-Set `GROUP_REG` and `GROUP_MEMBERS` in `src/dsf/config.py` before the final rebuild if
-the cover needs your group details (`docs/SUBMISSION_DETAILS.md`).
+Or `bash run_all.sh` — it validates the working log, builds features, trains, rebuilds
+every document and runs the tests. The working log is never regenerated by the pipeline.
 
-Or run everything except the server with `bash run_all.sh` (it validates the working
-log, trains, rebuilds every deliverable and runs the tests). Validation is strict: the
-three closed/missed days pass only because they are declared in `config.GAP_DAYS`.
+Set the group and course fields once in `src/dsf/config.py`:
 
-Swap in a different log at any time:
-
-```bash
-PYTHONPATH=src .venv/bin/python -m dsf.import_log my_log.md \
-    --out data/raw/shop_log_14days.csv
+```python
+GROUP_REG = "FA23-BSE-088, FA23-BSE-105, FA23-BSE-081"
+GROUP_MEMBERS = "Nemat Ullah, Saud Akbar Khan, Muhammad Waleed"
+INSTRUCTOR = "DSC293 course instructor"   # replace with the real instructor name
+SEMESTER = "Fall 2026"
 ```
 
-`python -m dsf.generate_data` still writes the alternative seeded simulation to
-`data/raw/simulated_baseline_14days.csv`; it never overwrites the working log.
-Tests: `.venv/bin/python -m pytest -q` — 13 passing (the test configuration adds `src`
-to the path).
+The title page, first slide and dashboard footer then print the paired group line and the
+course fields. The instructor name is the one value the repository cannot invent.
 
-**For marking or a demo, open `docs/SUBMISSION_CHECKLIST.md`** — it maps every brief
-requirement to its file, lists the headline numbers, gives a five-minute dashboard
-walkthrough, and states the limitations up front.
+## Deliverables and compliance
+
+| Handbook requirement | Where it is | Status |
+|---|---|---|
+| Dataset: raw + cleaned, data dictionary, collection notes | `data/raw/`, `data/processed/`, `data/raw/README.md`, `docs/DATA_AUDIT.md` | done (raw is pseudonymised; identifiable original private) |
+| Source code: cleaning, EDA, features, models, evaluation, frontend | `src/dsf/`, `dashboard/`, `tests/` | done |
+| Interactive local dashboard | Flask app on `:5000`; 5 charts, filters, KPIs, comparison, predictor | done |
+| Typed report **8–15 pages** with plots, metrics, comparison, screenshots | `outputs/reports/DSC293_Shelf_Stock_Forecast_Report.pdf` — **14 pages + 1 appendix** | done |
+| Presentation **10–15 slides** | `outputs/reports/DSC293_Shelf_Stock_Forecast_Slides.pptx` — **15 slides** | done |
+| Handwritten notebook **8–15 pages**, scanned | `evidence/handwritten_notebook.pdf` | **group must write/scan**; guide in `docs/HANDWRITTEN_NOTEBOOK_GUIDE.md` |
+| README / evidence: run instructions, dependencies, citations, limitations, responsibilities | this file, `CONTRIBUTIONS.md`, `docs/` | done |
+| 8–10 purposeful charts | 9 analytical PNGs in `outputs/figures/` + 2 dashboard screenshots | done |
+| 3–5 frontend charts | trajectories, demand by slot, distribution, restocks, MAE | done |
+| 4–6 strong PPT visuals | slides 6, 7, 9, 11 (6 images/tables) | done |
+| Baseline + 3 models, same untouched test set | `outputs/models/metrics.json`, report §7–8 | done |
+| Privacy / consent | provenance notice, data audit, `evidence/README.md` | done; consent slip stays private |
+| Repository name, private access, instructor invite | GitHub settings | **group must set** — rename to `DSC293-14-ShelfStockForecast`, make private, invite instructor |
+
+The report follows the handbook's twelve sections exactly: title page, abstract,
+introduction, dataset, cleaning and preparation, exploratory analysis, modelling,
+evaluation and comparison, frontend dashboard, results and recommendations, limitations,
+conclusion and references (Appendix A is additional). The deck follows the 15-slide order:
+title/team, problem, objective/scope, dataset, data quality, EDA, patterns, models,
+comparison, selected model, dashboard/demo, recommendations, limitations/ethics,
+conclusion, Q&A.
 
 ## Repository map
 
 ```
-data/raw/shop_log_14days.csv           # working log: date, item_code, slot, stock_count, restocked, note
+data/raw/shop_log_14days.csv           # pseudonymised working log (date, item_code, slot, stock_count, restocked, note)
 data/raw/README.md                     # data dictionary, provenance, documented gaps
 data/raw/simulated_baseline_14days.csv # alternative seeded simulation (not the working log)
 data/raw/field_log_template.csv        # blank five-column sheet for a new collection
 data/processed/                        # feature table and held-out predictions
 src/dsf/                               # importer, features, training, evaluation, dashboard, reports
-outputs/figures/                       # EDA and model charts
+outputs/figures/                       # 9 analytical charts + 2 dashboard screenshots
 outputs/models/                        # three joblib pipelines + metrics.json
-outputs/reports/                       # PDF report, PPTX slides, notes, blank field log, visit kit
+outputs/reports/                       # PDF report, 15-slide deck, study-notes facsimile, blank log, visit kit
 docs/DATA_COLLECTION_PROTOCOL.md       # consent + collection protocol for the next shop
 docs/FIELD_VISIT_SCRIPT.md             # exact words to say, counting rules, photo rules
 docs/DATA_REVIEW_store_log.md          # what was wrong with the supplied log and how it was fixed
-docs/SUBMISSION_DETAILS.md             # cover fields, evidence pointer, hand-in sequence
-docs/SUBMISSION_CHECKLIST.md           # brief requirement → artefact map, demo script, limitations
-evidence/                              # place for your log-sheet scans and dated shelf photos (empty by design)
+docs/DATA_AUDIT.md                     # before/after audit table used in report §5.1
+docs/HANDWRITTEN_NOTEBOOK_GUIDE.md     # 12-page outline for the scanned notebook
+docs/VIVA_PREP.md                      # questions and short answers per member
+docs/SUBMISSION_DETAILS.md             # cover fields, evidence paths, hand-in sequence
+docs/SUBMISSION_CHECKLIST.md           # handbook requirement → artefact map, demo script, limitations
+CONTRIBUTIONS.md                       # each member's areas, files and viva demonstration
+evidence/                              # scans/photos + handwritten notebook (empty by design)
 dashboard/templates/index.html         # dashboard UI
-tests/                                 # schema, gap, pipeline and dashboard smoke tests
-assets/fonts/                          # Caveat font (SIL OFL) for the notes facsimile
+tests/                                 # schema, gap, pipeline, dashboard, report/deck and compliance tests
+assets/fonts/                          # Caveat font (SIL OFL) for the study-notes facsimile
 ```
+
+## Report structure (PDF)
+
+1. Title page — project, group and registration numbers, course, instructor, semester,
+   submission date, provenance notice.
+2. Abstract — problem, source, method, key result and contribution.
+3. Introduction — background, stakeholder, objective, significance, scope.
+4. Dataset — source, period, sample, data dictionary, target, sample rows, gaps, sampling
+   limits, privacy.
+5. Cleaning and preparation — audit table, transformations, encoding/scaling,
+   train-only fitting, leakage prevention, reproducibility.
+6. Exploratory analysis — six charts with interpretations and what they do not establish.
+7. Modelling — target, features, split, three models + baseline, settings, range guard,
+   no synthetic data.
+8. Evaluation and comparison — metrics table, MAE chart, forecasts, residuals, three
+   concrete errors, model trade-offs, bootstrap uncertainty, selected model.
+9. Frontend dashboard — two running-app screenshots, controls, five charts, acceptance
+   test.
+10. Results and recommendations — evidence, shopkeeper actions, decision impact, what
+    would change the recommendation.
+11. Limitations — sample, gaps, bias, observer error, alert validation, uncertainty,
+    privacy, external validity, ethics.
+12. Conclusion and references — findings, nine references, external/AI assistance, data
+    and code availability. Appendix A — reproduction.
 
 ## Dashboard
 
-`http://localhost:5000` (server binds `0.0.0.0` for the Arena live preview) shows:
-stock trajectories with held-out forecasts, model-switchable low-stock alerts with a
-threshold slider, the MAE comparison, a recent-log table and a form that scores a
-what-if next check. All browser calls use relative URLs. The banner says
-*PSEUDONYMISED STORE LOG*; there is no simulated-data claim to make.
+`http://localhost:5000` (binds `0.0.0.0` for the live preview) shows:
 
-## Deliverables
+- project overview: problem, source, period, target user, decision question;
+- four KPI cards: best-model MAE, observations, items/days, alert count;
+- model selector and a 1–30 unit alert-threshold slider;
+- five charts: interactive trajectories, demand by slot, shelf-count distribution,
+  restock counts, model MAE comparison;
+- a full comparison table (MAE, RMSE, R², train MAE) for three models + baseline;
+- a what-if predictor returning every model's forecast, the alert state and a practical
+  action; inputs outside training ranges return HTTP 422;
+- a limitations/privacy panel and the group line in the footer.
 
-- `outputs/reports/DSC293_Shelf_Stock_Forecast_Report.pdf` — 7-page report
-- `outputs/reports/DSC293_Shelf_Stock_Forecast_Slides.pptx` — 12-slide deck
-- `outputs/reports/handwritten_notes_facsimile.pdf` — handwritten-style **study notes
-  facsimile** (generated, not forged field notes; labelled as such on the page)
-- GitHub repository + this branch, working dashboard, model comparison, dataset
+The screenshots used in the report and deck are `outputs/figures/dashboard_home.png` and
+`outputs/figures/dashboard_predict.png`, captured from the running app at 1440 px.
 
-## Git
+## Limitations (say these before anyone asks)
 
-Work happens on the current branch `arena/f7e971e7-dsf`:
+- One shop, 11 observed days, 3 items, 33 scored test checks: evidence about the method,
+  not a general forecasting claim.
+- Three closed/missed days and three absent midday checks; left empty, declared.
+- One inferred refill (+6, ITEM-B, 3 Dec), marked in the note; 25 refills were written.
+- Only one stockout, so alert precision cannot be estimated; the threshold is a policy
+  choice, not a learned optimum.
+- No prices, margins or lead times, so the alert cannot weigh a lost sale against
+  holding cost.
+- Point forecasts only; the bootstrap interval covers sampling noise, not a new day.
+- The dashboard is a decision aid, not an automatic ordering system.
+
+## Tests
 
 ```bash
-git status
-git add -A && git commit -m "Rework shelf stock forecast on the real store log"
-git push origin arena/f7e971e7-dsf
+.venv/bin/python -m pytest -q
 ```
+
+The suite covers the schema and target, the documented gaps, chronological split and
+metrics, saved artefacts, the range guard, all dashboard endpoints, the import converter,
+the report's page count and section headings, the deck's slide count, the figure/dashboard
+chart counts, `CONTRIBUTIONS.md` and the evidence/supporting docs. It currently reports
+**16 passed**. `bash run_all.sh` runs it after rebuilding everything.
+
+## Citations
+
+1. DSC293. *Data Science Fundamentals — Final Capstone Project Handbook*. COMSATS
+   University Islamabad, Abbottabad Campus, 2026.
+2. McKinney, W. (2010). Data structures for statistical computing in Python. *SciPy*, 56–61.
+3. Pedregosa, F. et al. (2011). Scikit-learn: machine learning in Python. *JMLR*, 12,
+   2825–2830.
+4. Hunter, J. D. (2007). Matplotlib: a 2D graphics environment. *CiSE*, 9(3), 90–95.
+5. Pallets Projects. *Flask documentation*.
+6. ReportLab. *ReportLab PDF Library user guide*.
+7. python-pptx. *python-pptx documentation*.
+8. Hyndman, R. J. & Athanasopoulos, G. (2021). *Forecasting: Principles and Practice*.
+9. Efron, B. & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*.
+
+## External assistance and AI acknowledgement
+
+The group used an AI coding assistant (Arena.ai Agent Mode) for code scaffolding, document
+drafting and consistency checks. The observations are the group's own field data; every
+number in the report, deck and dashboard was regenerated by running the committed
+pipeline, and the group reviewed the result and takes responsibility for it. No paid,
+scraped or third-party dataset was used.
+
+## Submission, repository and evidence
+
+- Rename the GitHub repository to `DSC293-14-ShelfStockForecast`, make it **private**, and
+  invite the instructor as a reader.
+- Add the scanned handwritten notebook at `evidence/handwritten_notebook.pdf`; the
+  12-page guide is `docs/HANDWRITTEN_NOTEBOOK_GUIDE.md`.
+- Add the log-sheet scans/photos to `evidence/` (see `evidence/README.md`). Keep the
+  consent slip, shop name and any customer/staff detail private.
+- Confirm the instructor name and semester in `src/dsf/config.py`, then re-run
+  `make_reports`.
+- Submit the repository URL, working dashboard, model comparison, PDF, PPT and scanned
+  notebook. `docs/SUBMISSION_CHECKLIST.md` is the requirement-to-file map.
