@@ -13,21 +13,20 @@ from dsf.config import (FEATURE_COLUMNS, FEATURES_FULL, FIGURE_DIR, GAP_DAYS,
 from dsf.dashboard_app import create_app
 from dsf.dataset import describe, normalise, validate, warnings
 from dsf.features import build_features, split_chronologically
-from dsf.generate_data import simulate_log, validate_log
 
 
 def test_raw_log_schema_and_size():
-    df = simulate_log()
-    validate_log(df)
-    assert list(df.columns) == ["date", "item_code", "slot", "stock_count", "restocked"]
-    assert len(df) == 168
+    df = pd.read_csv(RAW_LOG)
+    assert list(df.columns) == ["date", "item_code", "slot", "stock_count",
+                                "restocked", "note"]
+    assert len(df) == 129
     assert df["item_code"].nunique() == 3
     assert df["slot"].nunique() == 4
     assert df["stock_count"].ge(0).all() and df["restocked"].ge(0).all()
 
 
 def test_target_is_next_check():
-    features = build_features(simulate_log())
+    features = build_features()
     a = features[features["item_code"] == "ITEM-A"].sort_values(
         ["date", "slot_index"])
     assert a[TARGET].iloc[0] == a["stock_count"].iloc[1]
@@ -36,10 +35,10 @@ def test_target_is_next_check():
 
 
 def test_chronological_split_and_metrics():
-    features = build_features(simulate_log())
+    features = build_features()
     train, test = split_chronologically(features, 4)
     assert train["date"].max() < test["date"].min()
-    assert len(train) + len(test) == 165
+    assert len(train) + len(test) == 126
 
     metrics = json.loads(METRICS.read_text(encoding="utf-8"))
     assert set(metrics["models"]) == {"linear_regression", "decision_tree",
@@ -69,13 +68,7 @@ def test_saved_artifacts_exist():
     assert len(log) == info_rows()
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Report.pdf").stat().st_size > 10_000
     assert (REPORT_DIR / "DSC293_Shelf_Stock_Forecast_Slides.pptx").stat().st_size > 10_000
-    assert (REPORT_DIR / "study_notes_facsimile.pdf").stat().st_size > 5_000
-    assert (REPORT_DIR / "field_log_blank_template.pdf").stat().st_size > 5_000
-    assert (REPORT_DIR / "field_visit_kit.pdf").stat().st_size > 5_000
-    for name in ("DATA_COLLECTION_PROTOCOL.md", "FIELD_VISIT_SCRIPT.md",
-                 "DATA_AUDIT.md", "HANDWRITTEN_NOTEBOOK_GUIDE.md",
-                 "VIVA_PREP.md", "SUBMISSION_CHECKLIST.md"):
-        assert (ROOT / "docs" / name).stat().st_size > 1_000
+    assert (ROOT / "docs" / "DATA_AUDIT.md").stat().st_size > 1_000
     assert (ROOT / "CONTRIBUTIONS.md").stat().st_size > 500
     assert len(list(FIGURE_DIR.glob("*.png"))) >= 11
     assert (FIGURE_DIR / "dashboard_home.png").is_file()
@@ -227,6 +220,17 @@ def test_deck_has_fifteen_slides_in_the_handbook_order():
                 "Working dashboard", "Recommendations and decision impact",
                 "Limitations and ethics", "Conclusion", "Q&A"]
     assert titles == expected
+    # Four strong visuals (two EDA charts, MAE chart, dashboard shot) plus the
+    # comparison table; every shape stays inside the 13.33 × 7.5 in canvas.
+    assert sum(1 for slide in prs.slides for shape in slide.shapes
+               if shape.shape_type == 13) == 4
+    for slide in prs.slides:
+        for shape in slide.shapes:
+            if shape.left is None:
+                continue
+            assert shape.left >= 0 and shape.top >= 0
+            assert shape.left + shape.width <= prs.slide_width
+            assert shape.top + shape.height <= prs.slide_height
 
 
 def test_compliance_documents_and_dashboard_charts():

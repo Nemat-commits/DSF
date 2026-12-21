@@ -23,8 +23,8 @@ PDF report, a 15-slide deck and the slot for the scanned handwritten notebook.
 > `src/dsf/config.py` (`GAP_DAYS`) and left empty rather than filled with invented
 > numbers; three midday checks on 4 Dec are absent for the same reason. `days_since_prev`
 > tells the models when a row follows a gap, so a three-day sell-down is not read as one
-> bumper evening. `docs/DATA_AUDIT.md` and `docs/DATA_REVIEW_store_log.md` record every
-> check and every fix; `data/raw/README.md` is the data dictionary.
+> bumper evening. `docs/DATA_AUDIT.md` records every check and every fix;
+> `data/raw/README.md` is the data dictionary.
 >
 > The written permission stays with the original file and is not reproduced. The
 > identifiable raw CSV and the consent slip must stay private.
@@ -63,7 +63,7 @@ python3 -m venv .venv
 PYTHONPATH=src .venv/bin/python -m dsf.validate_log    # check the working log first
 PYTHONPATH=src .venv/bin/python -m dsf.features        # next-check target + features
 PYTHONPATH=src .venv/bin/python -m dsf.train           # 3 models, metrics, figures
-PYTHONPATH=src .venv/bin/python -m dsf.make_reports    # PDF, PPTX, notes, field kit
+PYTHONPATH=src .venv/bin/python -m dsf.make_reports    # PDF + PPTX
 PYTHONPATH=src .venv/bin/python -m dsf.dashboard_app   # dashboard on :5000
 ```
 
@@ -91,11 +91,11 @@ course fields. The instructor name is the one value the repository cannot invent
 | Interactive local dashboard | Flask app on `:5000`; 5 charts, filters, KPIs, comparison, predictor | done |
 | Typed report **8–15 pages** with plots, metrics, comparison, screenshots | `outputs/reports/DSC293_Shelf_Stock_Forecast_Report.pdf` — **14 pages + 1 appendix** | done |
 | Presentation **10–15 slides** | `outputs/reports/DSC293_Shelf_Stock_Forecast_Slides.pptx` — **15 slides** | done |
-| Handwritten notebook **8–15 pages**, scanned | `evidence/handwritten_notebook.pdf` | **group must write/scan**; guide in `docs/HANDWRITTEN_NOTEBOOK_GUIDE.md` |
+| Handwritten notebook **8–15 pages**, scanned | `evidence/handwritten_notebook.pdf` | **group must write/scan**; contents are on handbook page 7 |
 | README / evidence: run instructions, dependencies, citations, limitations, responsibilities | this file, `CONTRIBUTIONS.md`, `docs/` | done |
 | 8–10 purposeful charts | 9 analytical PNGs in `outputs/figures/` + 2 dashboard screenshots | done |
 | 3–5 frontend charts | trajectories, demand by slot, distribution, restocks, MAE | done |
-| 4–6 strong PPT visuals | slides 6, 7, 9, 11 (6 images/tables) | done |
+| 4–6 strong PPT visuals | slides 6, 7, 9, 11 — four images plus the comparison table | done |
 | Baseline + 3 models, same untouched test set | `outputs/models/metrics.json`, report §7–8 | done |
 | Privacy / consent | provenance notice, data audit, `evidence/README.md` | done; consent slip stays private |
 | Repository name, private access, instructor invite | GitHub settings | **group must set** — rename to `DSC293-14-ShelfStockForecast`, make private, invite instructor |
@@ -113,26 +113,16 @@ conclusion, Q&A.
 ```
 data/raw/shop_log_14days.csv           # pseudonymised working log (date, item_code, slot, stock_count, restocked, note)
 data/raw/README.md                     # data dictionary, provenance, documented gaps
-data/raw/simulated_baseline_14days.csv # alternative seeded simulation (not the working log)
-data/raw/field_log_template.csv        # blank five-column sheet for a new collection
 data/processed/                        # feature table and held-out predictions
 src/dsf/                               # importer, features, training, evaluation, dashboard, reports
 outputs/figures/                       # 9 analytical charts + 2 dashboard screenshots
 outputs/models/                        # three joblib pipelines + metrics.json
-outputs/reports/                       # PDF report, 15-slide deck, study-notes facsimile, blank log, visit kit
-docs/DATA_COLLECTION_PROTOCOL.md       # consent + collection protocol for the next shop
-docs/FIELD_VISIT_SCRIPT.md             # exact words to say, counting rules, photo rules
-docs/DATA_REVIEW_store_log.md          # what was wrong with the supplied log and how it was fixed
+outputs/reports/                       # PDF report + 15-slide deck
 docs/DATA_AUDIT.md                     # before/after audit table used in report §5.1
-docs/HANDWRITTEN_NOTEBOOK_GUIDE.md     # 12-page outline for the scanned notebook
-docs/VIVA_PREP.md                      # questions and short answers per member
-docs/SUBMISSION_DETAILS.md             # cover fields, evidence paths, hand-in sequence
-docs/SUBMISSION_CHECKLIST.md           # handbook requirement → artefact map, demo script, limitations
 CONTRIBUTIONS.md                       # each member's areas, files and viva demonstration
 evidence/                              # scans/photos + handwritten notebook (empty by design)
 dashboard/templates/index.html         # dashboard UI
-tests/                                 # schema, gap, pipeline, dashboard, report/deck and compliance tests
-assets/fonts/                          # Caveat font (SIL OFL) for the study-notes facsimile
+tests/                                 # schema, gap, pipeline, dashboard, report/deck tests
 ```
 
 ## Report structure (PDF)
@@ -227,11 +217,11 @@ scraped or third-party dataset was used.
 
 - Rename the GitHub repository to `DSC293-14-ShelfStockForecast`, make it **private**, and
   invite the instructor as a reader.
-- Add the scanned handwritten notebook at `evidence/handwritten_notebook.pdf`; the
-  12-page guide is `docs/HANDWRITTEN_NOTEBOOK_GUIDE.md`.
+- Add the scanned handwritten notebook at `evidence/handwritten_notebook.pdf`, following
+  the nine contents prompts on handbook page 7.
 - Add the log-sheet scans/photos to `evidence/` (see `evidence/README.md`). Keep the
   consent slip, shop name and any customer/staff detail private.
 - Confirm the instructor name and semester in `src/dsf/config.py`, then re-run
   `make_reports`.
 - Submit the repository URL, working dashboard, model comparison, PDF, PPT and scanned
-  notebook. `docs/SUBMISSION_CHECKLIST.md` is the requirement-to-file map.
+  notebook. The table above is the requirement-to-file map.

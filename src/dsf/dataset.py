@@ -1,7 +1,6 @@
 """Read, normalise and describe the shelf log — whatever shape it has.
 
-A hand-typed store log and the optional simulated baseline share the same five
-columns::
+The hand-typed store log uses the same five columns::
 
     date,item_code,slot,stock_count,restocked
 
